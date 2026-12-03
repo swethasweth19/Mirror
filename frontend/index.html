@@ -7,8 +7,9 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Live Mirrored Camera Stream (in-memory only; never written to disk) -->
+  <!-- Live Mirrored Camera Stream + Live Lenskart-style AR Clothing Overlay -->
   <video id="video" class="mirrored" autoplay muted playsinline></video>
+  <canvas id="arCanvas" class="ar-canvas"></canvas>
   <canvas id="captureCanvas" class="hidden-canvas"></canvas>
 
   <div class="mirror" id="main-mirror">
@@ -36,6 +37,7 @@
     <div class="top-center">
       <div class="status-pills-row">
         <div class="privacy-pill" id="privacy-pill">🔒 ಮೆಮೊರಿಯಲ್ಲಿ ಮಾತ್ರ • ಸುರಕ್ಷಿತ</div>
+        <div class="sentiment-pill" id="sentiment-pill">😐 Neutral</div>
         <div class="persona-bar" role="group" aria-label="Voice Persona">
           <button class="persona-btn active" data-persona="jarvis" id="persona-jarvis-btn" onclick="setPersona('jarvis', true)">
             🤵 Jarvis (Male)
@@ -98,7 +100,9 @@
 
       <div class="quick-actions">
         <button class="action-btn gold" id="btn-tryon" onclick="triggerTryOnFlow()">👗 Try On</button>
+        <button class="action-btn" id="btn-ar-toggle" onclick="toggleLiveAR()">🪄 AR Fit: ON</button>
         <button class="action-btn" id="btn-style" onclick="triggerStylingAdvice()">👔 Outfit Check</button>
+        <button class="action-btn" id="btn-mute" onclick="silenceVoice()">🔇 Mute</button>
         <button class="action-btn danger" id="btn-erase" onclick="endSessionAndErase()">🗑 Erase</button>
       </div>
     </div>

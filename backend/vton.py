@@ -26,6 +26,7 @@ import json
 import os
 import time
 import requests
+from collections import deque
 from PIL import Image, ImageDraw, ImageFilter
 
 try:
@@ -134,32 +135,68 @@ def _resolve_body_geometry(person_img: Image.Image, body_landmarks: dict | None)
 
 def _extract_clean_garment_cutout(garment_img: Image.Image) -> Image.Image:
     """
-    Remove plain/white backgrounds and trim outer screenshot margins (walls, plants, frames)
-    so only the central garment/saree region is used.
+    Border-connected BFS background removal + central mannequin crop so outer walls,
+    plants, shelves, and screenshot margins become transparent (no rectangular box).
     """
     rgba = garment_img.convert("RGBA")
     gw, gh = rgba.size
 
-    # Trim outer margins if image looks like a full product screenshot (wide/rectangular frame)
-    if gw > 120 and gh > 120:
-        crop_box = (int(gw * 0.16), int(gh * 0.10), int(gw * 0.84), int(gh * 0.92))
+    # Step 1: If wide/landscape product screenshot, trim outer frame margins first
+    if gw > 140 and gh > 140 and (gw / gh) > 1.05:
+        crop_box = (int(gw * 0.24), int(gh * 0.08), int(gw * 0.76), int(gh * 0.94))
         rgba = rgba.crop(crop_box)
         gw, gh = rgba.size
 
-    pixels = rgba.load()
-    corners = [
-        pixels[0, 0],
-        pixels[gw - 1, 0],
-        pixels[0, gh - 1],
-        pixels[gw - 1, gh - 1],
-    ]
-    avg_luma = sum((c[0] + c[1] + c[2]) / 3.0 for c in corners) / 4.0
-    if avg_luma > 185:
-        for y in range(gh):
-            for x in range(gw):
-                r, g, b, a = pixels[x, y]
-                if min(r, g, b) > 210 and (max(r, g, b) - min(r, g, b)) < 30:
-                    pixels[x, y] = (r, g, b, 0)
+    # Step 2: Border-connected color-similarity flood-fill (removes room wall/white backdrop)
+    # Downscale temporarily for ultra-fast pure-Python BFS mask
+    work_w, work_h = min(180, gw), min(220, gh)
+    small = rgba.resize((work_w, work_h), Image.Resampling.BILINEAR)
+    sp = small.load()
+
+    # Estimate border seed colors from top/left/right edges
+    seeds = []
+    for x in range(0, work_w, 4):
+        seeds.append((x, 0))
+    for y in range(0, work_h, 4):
+        seeds.append((0, y))
+        seeds.append((work_w - 1, y))
+
+    bg_mask = [[False] * work_w for _ in range(work_h)]
+    q = deque()
+    for sx, sy in seeds:
+        r, g, b, a = sp[sx, sy]
+        # Skip dark central clothing pixels if they touch bottom edge; allow neutral/bright/wall colors
+        if a < 40 or max(r, g, b) > 120:
+            bg_mask[sy][sx] = True
+            q.append((sx, sy))
+
+    def color_dist(c1, c2):
+        return abs(c1[0] - c2[0]) + abs(c1[1] - c2[1]) + abs(c1[2] - c2[2])
+
+    while q:
+        cx, cy = q.popleft()
+        cur_col = sp[cx, cy]
+        for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+            if 0 <= nx < work_w and 0 <= ny < work_h and not bg_mask[ny][nx]:
+                nc = sp[nx, ny]
+                # Never flood into saturated foreground reds/pinks/golds/blues of silk sarees
+                sat = max(nc[0], nc[1], nc[2]) - min(nc[0], nc[1], nc[2])
+                if nc[3] < 40 or (sat < 48 and color_dist(cur_col, nc) < 42):
+                    bg_mask[ny][nx] = True
+                    q.append((nx, ny))
+
+    alpha_small = Image.new("L", (work_w, work_h), 255)
+    ap = alpha_small.load()
+    for y in range(work_h):
+        for x in range(work_w):
+            if bg_mask[y][x]:
+                ap[x, y] = 0
+    alpha_full = alpha_small.resize((gw, gh), Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(radius=1.5))
+
+    orig_alpha = rgba.split()[3]
+    merged = Image.new("L", (gw, gh), 0)
+    merged.paste(alpha_full, (0, 0), orig_alpha)
+    rgba.putalpha(merged)
 
     bbox = rgba.getbbox()
     if bbox:
@@ -173,9 +210,14 @@ def _local_pose_aligned_tryon(
     garment_img: Image.Image | None,
     garment_category: str = "Saree",
     body_landmarks: dict | None = None,
+    clothes_mask_img: Image.Image | None = None,
 ) -> Image.Image:
     """
-    Single clean pose-aligned garment/saree overlay (never duplicates images or covers the face).
+    Lenskart-style pose & clothes-segmentation aligned garment fitting:
+      - When `clothes_mask_img` (MediaPipe multiclass Class 4) is supplied, applies
+        the uploaded garment cutout ONLY inside the actual anatomical clothing contour
+        with lighting/fold preservation (zero rectangular chest patch).
+      - Strictly restores the customer's original face/head/glasses pixels on top.
     """
     w, h = person_img.size
     geom = _resolve_body_geometry(person_img, body_landmarks)
@@ -185,7 +227,7 @@ def _local_pose_aligned_tryon(
     center_x = geom["center_x"]
 
     result = person_img.copy()
-    torso_w = max(90, int((right_x - left_x) * 1.18))
+    torso_w = max(90, int((right_x - left_x) * 1.28))
     drape_h = max(100, h - shoulder_y)
     dest_x = max(0, min(w - torso_w, center_x - torso_w // 2))
 
@@ -193,47 +235,44 @@ def _local_pose_aligned_tryon(
         tex = _extract_clean_garment_cutout(garment_img)
         fitted = tex.resize((torso_w, drape_h), Image.Resampling.LANCZOS)
 
-        # Smooth garment silhouette mask with neckline cutout so chin/neck/shoulders blend naturally
-        mask = Image.new("L", (torso_w, drape_h), 0)
-        draw = ImageDraw.Draw(mask)
-        is_saree = "saree" in (garment_category or "").lower()
+        # Build full-canvas layer aligned to shoulders/torso
+        garment_canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        garment_canvas.paste(fitted, (dest_x, shoulder_y))
 
-        if is_saree:
-            draw.polygon(
-                [
-                    (int(torso_w * 0.12), int(drape_h * 0.02)),
-                    (int(torso_w * 0.48), int(drape_h * 0.04)),
-                    (int(torso_w * 0.94), int(drape_h * 0.34)),
-                    (int(torso_w * 0.96), drape_h),
-                    (int(torso_w * 0.04), drape_h),
-                    (int(torso_w * 0.06), int(drape_h * 0.25)),
-                ],
-                fill=225,
-            )
+        if clothes_mask_img is not None:
+            # Resize browser clothes segmentation mask to person frame & soften edges
+            c_mask = clothes_mask_img.convert("L").resize((w, h), Image.Resampling.BILINEAR)
+            c_mask = c_mask.filter(ImageFilter.GaussianBlur(radius=3))
+            g_alpha = garment_canvas.split()[3]
+            final_alpha = Image.new("L", (w, h), 0)
+            final_alpha.paste(c_mask, (0, 0), g_alpha)
+            garment_canvas.putalpha(final_alpha)
+            result = Image.alpha_composite(result, garment_canvas)
         else:
+            # Smooth anatomical shoulder-to-hem mask fallback (never hard rectangle)
+            mask = Image.new("L", (torso_w, drape_h), 0)
+            draw = ImageDraw.Draw(mask)
             draw.polygon(
                 [
-                    (int(torso_w * 0.14), int(drape_h * 0.02)),
-                    (int(torso_w * 0.86), int(drape_h * 0.02)),
-                    (int(torso_w * 0.96), int(drape_h * 0.38)),
-                    (int(torso_w * 0.94), drape_h),
-                    (int(torso_w * 0.06), drape_h),
-                    (int(torso_w * 0.04), int(drape_h * 0.38)),
+                    (int(torso_w * 0.10), int(drape_h * 0.02)),
+                    (int(torso_w * 0.90), int(drape_h * 0.02)),
+                    (int(torso_w * 0.98), int(drape_h * 0.42)),
+                    (int(torso_w * 0.95), drape_h),
+                    (int(torso_w * 0.05), drape_h),
+                    (int(torso_w * 0.02), int(drape_h * 0.42)),
                 ],
                 fill=225,
             )
-        # Neckline clearance
-        draw.ellipse(
-            [int(torso_w * 0.34), -int(drape_h * 0.06), int(torso_w * 0.66), int(drape_h * 0.14)],
-            fill=0,
-        )
-        mask = mask.filter(ImageFilter.GaussianBlur(radius=8))
-
-        orig_alpha = fitted.split()[3]
-        final_alpha = Image.new("L", (torso_w, drape_h), 0)
-        final_alpha.paste(mask, (0, 0), orig_alpha)
-        fitted.putalpha(final_alpha)
-        result.alpha_composite(fitted, dest=(dest_x, shoulder_y))
+            draw.ellipse(
+                [int(torso_w * 0.32), -int(drape_h * 0.08), int(torso_w * 0.68), int(drape_h * 0.16)],
+                fill=0,
+            )
+            mask = mask.filter(ImageFilter.GaussianBlur(radius=10))
+            orig_alpha = fitted.split()[3]
+            final_alpha = Image.new("L", (torso_w, drape_h), 0)
+            final_alpha.paste(mask, (0, 0), orig_alpha)
+            fitted.putalpha(final_alpha)
+            result.alpha_composite(fitted, dest=(dest_x, shoulder_y))
 
     # Strict Face & Head Protection: restore original face/head pixels on top
     pad_x = int(fw * 0.45)
@@ -400,6 +439,7 @@ def run_virtual_tryon(
     garment_image_base64: str | None = None,
     garment_category: str = "Saree",
     body_landmarks: dict | None = None,
+    clothes_mask_base64: str | None = None,
 ) -> dict:
     """
     Execute face-preserving two-image Virtual Try-On strictly in memory.
@@ -465,15 +505,24 @@ def run_virtual_tryon(
             preview_b64 = None
 
     if not preview_b64:
+        clothes_mask_img = None
+        if clothes_mask_base64:
+            try:
+                clothes_mask_img = _decode_base64_image(clothes_mask_base64)
+            except Exception:
+                clothes_mask_img = None
         composited = _local_pose_aligned_tryon(
             person_img,
             item,
             garment_img=garment_img,
             garment_category=garment_category,
             body_landmarks=body_landmarks,
+            clothes_mask_img=clothes_mask_img,
         )
+        if clothes_mask_img is not None:
+            clothes_mask_img.close()
         preview_b64 = _encode_image_base64(composited, fmt="JPEG")
-        used_provider = "local_pose_drape"
+        used_provider = "ar_clothes_segmented_drape" if clothes_mask_img is not None else "local_pose_drape"
 
     del person_bytes
     if garment_bytes is not None:

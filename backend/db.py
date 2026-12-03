@@ -67,11 +67,16 @@ def init_db() -> None:
                 catalogue_id TEXT,
                 intent TEXT NOT NULL,
                 language TEXT NOT NULL,
+                sentiment TEXT DEFAULT 'NEUTRAL',
                 latency_ms INTEGER DEFAULT 0,
                 created_at TEXT NOT NULL
             )
             """
         )
+        # Safe migration for existing SQLite databases created before sentiment column
+        cols = [r[1] for r in cur.execute("PRAGMA table_info(analytics)").fetchall()]
+        if "sentiment" not in cols:
+            cur.execute("ALTER TABLE analytics ADD COLUMN sentiment TEXT DEFAULT 'NEUTRAL'")
         conn.commit()
 
         count = cur.execute("SELECT COUNT(*) FROM catalogue").fetchone()[0]
@@ -266,18 +271,24 @@ def delete_catalogue_item(item_id: str) -> bool:
         conn.close()
 
 
-def log_anonymous_event(catalogue_id: str | None, intent: str, language: str, latency_ms: int = 0) -> None:
-    """Record ONLY anonymous design-interest & language telemetry (never images or PII)."""
+def log_anonymous_event(
+    catalogue_id: str | None,
+    intent: str,
+    language: str,
+    latency_ms: int = 0,
+    sentiment: str = "NEUTRAL",
+) -> None:
+    """Record ONLY anonymous design-interest, language & sentiment telemetry (never images or PII)."""
     init_db()
     conn = get_connection()
     try:
         now = datetime.now(timezone.utc).isoformat()
         conn.execute(
             """
-            INSERT INTO analytics (catalogue_id, intent, language, latency_ms, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO analytics (catalogue_id, intent, language, sentiment, latency_ms, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (catalogue_id or None, intent, language, int(latency_ms or 0), now),
+            (catalogue_id or None, intent, language, sentiment or "NEUTRAL", int(latency_ms or 0), now),
         )
         conn.commit()
     finally:
@@ -344,6 +355,18 @@ def get_analytics_summary() -> dict:
             ).fetchall()
         ]
 
+        sentiments = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT COALESCE(sentiment, 'NEUTRAL') AS sentiment, COUNT(*) AS count
+                FROM analytics
+                GROUP BY sentiment
+                ORDER BY count DESC
+                """
+            ).fetchall()
+        ]
+
         recent = [
             dict(r)
             for r in conn.execute(
@@ -366,6 +389,7 @@ def get_analytics_summary() -> dict:
             "top_designs": top_designs,
             "language_breakdown": languages,
             "intent_breakdown": intents,
+            "sentiment_breakdown": sentiments,
             "recent_events": recent,
         }
     finally:

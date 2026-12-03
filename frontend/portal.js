@@ -41,6 +41,16 @@ async function loadAnalytics() {
       })),
       ""
     );
+
+    renderBars(
+      "sentiment-chart",
+      (data.sentiment_breakdown || []).map((s) => ({
+        label: `Sentiment: ${s.sentiment}`,
+        value: s.count,
+        extra: `${s.count}`,
+      })),
+      ""
+    );
   } catch (err) {
     console.error("Failed to load analytics:", err);
   }

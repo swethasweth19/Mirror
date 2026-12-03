@@ -38,6 +38,10 @@ class VoxAITests(unittest.TestCase):
         self.assertIn('id="garment-upload-input"', html)
         self.assertIn('id="news-items"', html)
         self.assertIn('id="weather"', html)
+        self.assertIn('id="arCanvas"', html)
+        self.assertIn('id="sentiment-pill"', html)
+        self.assertIn('id="btn-ar-toggle"', html)
+        self.assertIn('id="btn-mute"', html)
         self.assertEqual(self.client.get("/portal").status_code, 200)
         self.assertEqual(self.client.get("/api/news").status_code, 200)
         self.assertEqual(self.client.get("/api/weather").status_code, 200)
@@ -116,11 +120,19 @@ class VoxAITests(unittest.TestCase):
         garment_b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
         for category in ("Saree", "Dress"):
+            mask_img = Image.new("L", (240, 320), 0)
+            for y in range(120, 310):
+                for x in range(50, 190):
+                    mask_img.putpixel((x, y), 255)
+            mbuf = io.BytesIO()
+            mask_img.save(mbuf, format="PNG")
+            mask_b64 = "data:image/png;base64," + base64.b64encode(mbuf.getvalue()).decode("ascii")
+
             res = self.client.post(
                 "/api/orchestrate",
                 json={
                     "session_id": "test-upload-sess",
-                    "query": f"Try this uploaded {category}",
+                    "query": f"I love this uploaded {category}! Try it on",
                     "language": "en-IN",
                     "strict_language": True,
                     "persona": "Lisa",
@@ -130,14 +142,39 @@ class VoxAITests(unittest.TestCase):
                     "garment_image_base64": garment_b64,
                     "garment_category": category,
                     "garment_name": f"Royal Silk {category}",
+                    "clothes_mask_base64": mask_b64,
                 },
             )
             self.assertEqual(res.status_code, 200)
             data = res.get_json()
             self.assertEqual(data["intent"], "VIRTUAL_TRYON")
             self.assertEqual(data["language"], "en-IN")
+            self.assertEqual(data["sentiment"]["label"], "POSITIVE")
             self.assertTrue(data["image_erased"])
             self.assertTrue((data.get("preview_image_base64") or "").startswith("data:image/jpeg;base64,"))
+
+    def test_weaver_knowledge_and_sentiment(self):
+        res = self.client.post(
+            "/api/orchestrate",
+            json={
+                "query": "Where are silk weavers famous in Karnataka and how is silk made?",
+                "language": "en-IN",
+                "strict_language": True,
+                "persona": "Jarvis",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["sentiment"]["label"], "CURIOUS")
+        reply_lower = data["reply"].lower()
+        self.assertTrue("mys" in reply_lower or "silk" in reply_lower or "cocoon" in reply_lower)
+
+        neg = self.client.post(
+            "/api/orchestrate",
+            json={"query": "This looks bad and is too expensive", "language": "en-IN", "strict_language": True},
+        )
+        self.assertEqual(neg.status_code, 200)
+        self.assertEqual(neg.get_json()["sentiment"]["label"], "HESITANT_OR_NEGATIVE")
 
 
 if __name__ == "__main__":

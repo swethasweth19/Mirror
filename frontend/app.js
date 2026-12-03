@@ -1,5 +1,9 @@
 /* ============================================================================
-   VOX AI — Smart Mirror Client (Jarvis & Lisa | 8 Languages | Headlines & VTON)
+   VOX AI — Smart Mirror Client
+   - Lenskart-style Live AR Clothing Segmentation + Face/Glasses Protection
+   - Dual Persona: Jarvis (Male) & Lisa (Female)
+   - Sentiment Analysis Pill + Weaver & Silk Knowledge + Headlines + Weather
+   - Single-language lock (fixes continuous two-language speech loop)
    ============================================================================ */
 
 const SESSION_ID = "vox-" + Math.random().toString(36).slice(2, 10);
@@ -16,8 +20,9 @@ const UI_STRINGS = {
     loadingText: "⏳ ಪ್ರಕ್ರಿಯೆ ನಡೆಯುತ್ತಿದೆ...",
     uploadBoxTitle: "👗 ಉಡುಪು / ರೇಷ್ಮೆ ಸೀರೆ ಟ್ರೈ-ಆನ್",
     uploadLabel: "📤 ಡ್ರೆಸ್ / ಸೀರೆ ಅಪ್ಲೋಡ್",
-    btnTryOn: "👗 ಟ್ರೈ-ಆನ್",
+    btnTryOn: "👗 ಫೋಟೋ ತೆಗೆ",
     btnStyle: "👔 ಔಟ್‌ಫಿಟ್ ಚೆಕ್",
+    btnMute: "🔇 ನಿಲ್ಲಿಸು",
     btnErase: "🗑 ಅಳಿಸಿ",
     btnFlip: "⇄ ಫ್ಲಿಪ್",
     btnRetryCam: "📷 ಕ್ಯಾಮೆರಾ ಮತ್ತೆ",
@@ -26,12 +31,12 @@ const UI_STRINGS = {
     tryonBadge: "✨ ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ • ಮುಖ ಸುರಕ್ಷಿತ",
     newsTitle: "📰 ಪ್ರಮುಖ ಸುದ್ದಿಗಳು (TOP HEADLINES)",
     weatherDescFallback: "ಹವಾಮಾನ",
-    inputPlaceholder: "ಕನ್ನಡದಲ್ಲಿ ಕೇಳಿ (ಉದಾ: ಸುದ್ದಿ ಹೇಳು, ಹವಾಮಾನ, ಔಟ್‌ಫಿಟ್ ಹೇಗಿದೆ)...",
+    inputPlaceholder: "ನೇಕಾರರು, ರೇಷ್ಮೆ ತಯಾರಿಕೆ, ಸುದ್ದಿ ಅಥವಾ ಹವಾಮಾನದ ಬಗ್ಗೆ ಕೇಳಿ...",
     btnSend: "ಕೇಳಿ",
     btnClip: "🎙 ಧ್ವನಿ ಕ್ಲಿಪ್",
     btnClipStop: "⏹ ನಿಲ್ಲಿಸಿ",
     voiceHints:
-      '<span>🗣 <b>"Jarvis / Lisa / ವೋಕ್ಸ್"</b></span> · <span>📰 <b>"ಸುದ್ದಿ"</b></span> · <span>🌤 <b>"ಹವಾಮಾನ"</b></span> · <span>👗 <b>"ಟ್ರೈ ಆನ್"</b></span> · <span>👔 <b>"ಹೇಗೆ ಕಾಣುತ್ತಿದ್ದೇನೆ"</b></span>',
+      '<span>🗣 <b>"Jarvis / Lisa / ವೋಕ್ಸ್"</b></span> · <span>🧵 <b>"ರೇಷ್ಮೆ ಹೇಗೆ ತಯಾರಿಸುತ್ತಾರೆ"</b></span> · <span>📰 <b>"ಸುದ್ದಿ"</b></span> · <span>👗 <b>"ಟ್ರೈ ಆನ್"</b></span>',
     consentTitle: "ಕ್ಯಾಮೆರಾ ಅನುಮತಿ",
     consentText: "ನಿಮ್ಮ ಮುಖವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಇಟ್ಟು ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಮಾಡಲು ಕ್ಯಾಮೆರಾ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಲೇ?",
     consentSub: "ಫೋಟೋ ಮೆಮೊರಿಯಲ್ಲಿ ಮಾತ್ರ ಇರುತ್ತದೆ ಮತ್ತು ಸೆಷನ್ ನಂತರ ತಕ್ಷಣ ಅಳಿಸಲಾಗುತ್ತದೆ.",
@@ -41,11 +46,11 @@ const UI_STRINGS = {
     poseDenied: "📷 ಕ್ಯಾಮೆರಾ ಬ್ಲಾಕ್ ಆಗಿದೆ",
     poseUnavailable: "📷 ಕ್ಯಾಮೆರಾ ಲಭ್ಯವಿಲ್ಲ",
     needUploadMsg: "ದಯವಿಟ್ಟು ಮೊದಲು 'ಡ್ರೆಸ್ / ಸೀರೆ ಅಪ್ಲೋಡ್' ಮೂಲಕ ಉಡುಪಿನ ಫೋಟೋ ಆಯ್ಕೆ ಮಾಡಿ.",
-    uploadReadyMsg: "ಉಡುಪಿನ ಫೋಟೋ ಸಿದ್ಧವಾಗಿದೆ! ಈಗ 'ಟ್ರೈ-ಆನ್' ಒತ್ತಿ ಅಥವಾ 'Try on' ಎಂದು ಹೇಳಿ.",
+    uploadReadyMsg: "ಉಡುಪು ಸಿದ್ಧವಾಗಿದೆ! ಲೈವ್ AR ಫಿಟ್ ಕಾಣುತ್ತಿದೆ — ಫೋಟೋ ತೆಗೆಯಲು 'ಫೋಟೋ ತೆಗೆ' ಒತ್ತಿರಿ.",
     switchConfirm: "ಭಾಷೆಯನ್ನು ಕನ್ನಡಕ್ಕೆ ಬದಲಾಯಿಸಲಾಗಿದೆ.",
     erasedMsg: "ಸೆಷನ್ ಅಳಿಸಲಾಗಿದೆ.",
     greeting: (persona) =>
-      `ನಮಸ್ಕಾರ! ನಾನು ${persona === "lisa" ? "ಲೀಸಾ" : "ಜಾರ್ವಿಸ್"}. ಡ್ರೆಸ್ ಅಥವಾ ರೇಷ್ಮೆ ಸೀರೆ ಅಪ್ಲೋಡ್ ಮಾಡಿ ಟ್ರೈ-ಆನ್ ನೋಡಿ ಅಥವಾ ಏನಾದರೂ ಕೇಳಿ!`,
+      `ನಮಸ್ಕಾರ! ನಾನು ${persona === "lisa" ? "ಲೀಸಾ" : "ಜಾರ್ವಿಸ್"}. ಡ್ರೆಸ್ ಅಥವಾ ರೇಷ್ಮೆ ಸೀರೆ ಅಪ್ಲೋಡ್ ಮಾಡಿ ಲೈವ್ ಟ್ರೈ-ಆನ್ ನೋಡಿ ಅಥವಾ ನೇಕಾರರ ಬಗ್ಗೆ ಕೇಳಿ!`,
   },
   "en-IN": {
     name: "English",
@@ -56,10 +61,11 @@ const UI_STRINGS = {
     wakePrompt: '🎤 SAY "JARVIS", "LISA", OR "VOX"',
     listeningPrompt: "🟢 LISTENING (ENGLISH)",
     loadingText: "⏳ Processing...",
-    uploadBoxTitle: "👗 DRESS / SILK SAREE TRY-ON",
+    uploadBoxTitle: "👗 DRESS / SILK SAREE AR TRY-ON",
     uploadLabel: "📤 Upload Dress / Saree",
-    btnTryOn: "👗 Try On",
+    btnTryOn: "👗 Capture Try-On",
     btnStyle: "👔 Outfit Check",
+    btnMute: "🔇 Mute",
     btnErase: "🗑 Erase",
     btnFlip: "⇄ Flip",
     btnRetryCam: "📷 Retry",
@@ -68,26 +74,26 @@ const UI_STRINGS = {
     tryonBadge: "✨ VIRTUAL TRY-ON • FACE PROTECTED",
     newsTitle: "📰 TOP HEADLINES",
     weatherDescFallback: "WEATHER",
-    inputPlaceholder: "Ask in English (e.g., Read headlines, Weather, How do I look)...",
+    inputPlaceholder: "Ask about silk weaving, famous weavers, headlines, weather, or your outfit...",
     btnSend: "Ask",
     btnClip: "🎙 Voice Clip",
     btnClipStop: "⏹ Stop",
     voiceHints:
-      '<span>🗣 <b>"Jarvis / Lisa / Vox"</b></span> · <span>📰 <b>"Headlines"</b></span> · <span>🌤 <b>"Weather"</b></span> · <span>👗 <b>"Try on"</b></span> · <span>👔 <b>"How do I look"</b></span> · <span>🗑 <b>"Erase"</b></span>',
+      '<span>🗣 <b>"Jarvis / Lisa / Vox"</b></span> · <span>🧵 <b>"How silk is made / Weavers"</b></span> · <span>📰 <b>"Headlines"</b></span> · <span>👗 <b>"Try on"</b></span>',
     consentTitle: "Camera Consent",
-    consentText: "Capture a mirror photo with face protection to try on your uploaded dress or silk saree?",
-    consentSub: "Your face is strictly preserved and the temporary image is erased right after this session.",
+    consentText: "Capture a mirror photo with face protection for your uploaded dress or silk saree?",
+    consentSub: "Your face stays untouched and the temporary image is erased right after this session.",
     consentAllow: "✓ Allow Camera",
     consentDeny: "✕ Cancel",
-    poseReady: "🟢 Camera Ready",
+    poseReady: "🟢 Camera & AR Ready",
     poseDenied: "📷 Camera blocked or busy",
     poseUnavailable: "📷 Camera API unavailable",
     needUploadMsg: "Please upload a dress or silk saree image first using 'Upload Dress / Saree'.",
-    uploadReadyMsg: "Dress / saree uploaded! Click 'Try On' or say 'Try this on' to see the full preview.",
+    uploadReadyMsg: "Garment cutout ready! Live AR fit is active on the mirror — click 'Capture Try-On' for a full snapshot.",
     switchConfirm: "Language switched to English.",
     erasedMsg: "Session cleared and temporary photos erased.",
     greeting: (persona) =>
-      `Hello! I am ${persona === "lisa" ? "Lisa" : "Jarvis"}. Upload a dress or silk saree photo to try it on, or ask me about headlines, weather, or your outfit!`,
+      `Hello! I am ${persona === "lisa" ? "Lisa" : "Jarvis"}. Upload a dress or silk saree for live AR try-on, or ask me about silk making, famous weavers, headlines, or weather!`,
   },
   "te-IN": {
     name: "Telugu",
@@ -98,10 +104,11 @@ const UI_STRINGS = {
     wakePrompt: '🎤 "జార్విస్" / "లీసా" / "వోక్స్" అనండి',
     listeningPrompt: "🟢 వింటున్నాను (తెలుగు)",
     loadingText: "⏳ ప్రాసెస్ అవుతోంది...",
-    uploadBoxTitle: "👗 డ్రెస్ / పట్టు చీర ట్రై-ಆన్",
+    uploadBoxTitle: "👗 డ్రెస్ / పట్టు చీర AR ట్రై-ఆన్",
     uploadLabel: "📤 డ్రెస్ / చీర అప్‌లోడ్",
     btnTryOn: "👗 ట్రై-ಆన్",
     btnStyle: "👔 అవుట్‌ఫిట్ చెక్",
+    btnMute: "🔇 మ్యూట్",
     btnErase: "🗑 తొలగించు",
     btnFlip: "⇄ ఫ్లిప్",
     btnRetryCam: "📷 కెమెరా మళ్ళీ",
@@ -110,7 +117,7 @@ const UI_STRINGS = {
     tryonBadge: "✨ వర్చువల్ ట్రై-ఆన్ • ముఖం సురక్షితం",
     newsTitle: "📰 ముఖ్య వార్తలు (HEADLINES)",
     weatherDescFallback: "వాతావరణం",
-    inputPlaceholder: "తెలుగులో అడగండి...",
+    inputPlaceholder: "నేత కార్మికులు, పట్టు తయారీ లేదా వార్తలు అడగండి...",
     btnSend: "అడగండి",
     btnClip: "🎙 వాయిస్ క్లిప్",
     btnClipStop: "⏹ ఆపండి",
@@ -124,10 +131,10 @@ const UI_STRINGS = {
     poseDenied: "📷 కెమెరా అనుమతి లేదు",
     poseUnavailable: "📷 కెమెరా అందుబాటులో లేదు",
     needUploadMsg: "దయచేసి ముందుగా డ్రెస్ లేదా చీర ఫోటో అప్‌లోడ్ చేయండి.",
-    uploadReadyMsg: "ఫోటో అప్‌లోడ్ అయింది! ఇప్పుడు 'ట్రై-ఆన్' నొక్కండి.",
+    uploadReadyMsg: "లైవ్ AR ట్రై-ఆన్ సిద్ధంగా ఉంది! ఫోటో కోసం 'ట్రై-ಆన్' నొక్కండి.",
     switchConfirm: "భాష తెలుగులోకి మార్చబడింది.",
     erasedMsg: "సెషన్ క్లియర్ చేయబడింది.",
-    greeting: (persona) => `నమస్కారం! నేను ${persona === "lisa" ? "లీసా" : "జార్విస్"}. డ్రెస్ లేదా చీర అప్‌లోడ్ చేసి ట్రై-ಆన్ చూడండి!`,
+    greeting: (persona) => `నమస్కారం! నేను ${persona === "lisa" ? "లీసా" : "జార్విస్"}. డ్రెస్ అప్‌లోడ్ చేసి లైవ్ AR ట్రై-ఆన్ చూడండి!`,
   },
   "hi-IN": {
     name: "Hindi",
@@ -138,10 +145,11 @@ const UI_STRINGS = {
     wakePrompt: '🎤 "जार्विस" / "लीसा" / "वॉक्स" बोलें',
     listeningPrompt: "🟢 सुन रहा हूँ (हिन्दी)",
     loadingText: "⏳ प्रोसेसिंग हो रही है...",
-    uploadBoxTitle: "👗 ड्रेस / सिल्क साड़ी ट्राई-ऑन",
+    uploadBoxTitle: "👗 ड्रेस / सिल्क साड़ी AR ट्राई-ऑन",
     uploadLabel: "📤 ड्रेस / साड़ी अपलोड करें",
     btnTryOn: "👗 ट्राई-ऑन",
     btnStyle: "👔 आउटफिट चेक",
+    btnMute: "🔇 मूक",
     btnErase: "🗑 मिटाएं",
     btnFlip: "⇄ फ्लिप",
     btnRetryCam: "📷 पुनः प्रयास",
@@ -150,11 +158,11 @@ const UI_STRINGS = {
     tryonBadge: "✨ वर्चुअल ट्राई-ऑन • चेहरा सुरक्षित",
     newsTitle: "📰 मुख्य खबरें (HEADLINES)",
     weatherDescFallback: "मौसम",
-    inputPlaceholder: "हिन्दी में पूछें...",
+    inputPlaceholder: "बुनकर, रेशम कैसे बनता है, या खबरें पूछें...",
     btnSend: "पूछें",
     btnClip: "🎙 वॉइस क्लिप",
     btnClipStop: "⏹ रोकें",
-    voiceHints: '<span>🗣 <b>"Jarvis / Lisa / Vox"</b></span> · <span>📰 <b>"खबरें"</b></span> · <span>👗 <b>"ट्राई ऑन"</b></span>',
+    voiceHints: '<span>🗣 <b>"Jarvis / Lisa / Vox"</b></span> · <span>🧵 <b>"रेशम कैसे बनता है"</b></span> · <span>👗 <b>"ट्राई ऑन"</b></span>',
     consentTitle: "कैमरा अनुमति",
     consentText: "चेहरे की सुरक्षा के साथ वर्चुअल ट्राई-ऑन के लिए क्या मैं आपका फोटो लूँ?",
     consentSub: "फोटो केवल मेमोरी में रहता है और सेशन के तुरंत बाद मिटा दिया जाता है।",
@@ -164,10 +172,10 @@ const UI_STRINGS = {
     poseDenied: "📷 कैमरा ब्लॉक है",
     poseUnavailable: "📷 कैमरा उपलब्ध नहीं",
     needUploadMsg: "कृपया पहले ड्रेस या साड़ी की फोटो अपलोड करें।",
-    uploadReadyMsg: "फोटो अपलोड हो गई! अब 'ट्राई-ऑन' दबाएं।",
+    uploadReadyMsg: "लाइव AR ट्राई-ऑन चालू है! फोटो लेने के लिए 'ट्राई-ऑन' दबाएं।",
     switchConfirm: "भाषा हिन्दी में बदल दी गई है।",
     erasedMsg: "सेशन साफ़ कर दिया गया।",
-    greeting: (persona) => `नमस्ते! मैं ${persona === "lisa" ? "लीसा" : "जार्विस"} हूँ। ड्रेस या साड़ी अपलोड करें या कोई भी सवाल पूछें!`,
+    greeting: (persona) => `नमस्ते! मैं ${persona === "lisa" ? "लीसा" : "जार्विस"} हूँ। ड्रेस अपलोड करें या बुनकरों और रेशम के बारे में पूछें!`,
   },
   "ta-IN": {
     name: "Tamil",
@@ -178,10 +186,11 @@ const UI_STRINGS = {
     wakePrompt: '🎤 "ஜார்விஸ்" / "லீசா" / "வோக்ஸ்" சொல்லுங்கள்',
     listeningPrompt: "🟢 கேட்கிறது (தமிழ்)",
     loadingText: "⏳ செயலாக்கப்படுகிறது...",
-    uploadBoxTitle: "👗 உடை / பட்டு சேலை ட்ரை-ஆன்",
+    uploadBoxTitle: "👗 உடை / பட்டு சேலை AR ட்ரை-ஆன்",
     uploadLabel: "📤 உடை / சேலை பதிவேற்று",
     btnTryOn: "👗 ட்ரை-ஆன்",
     btnStyle: "👔 உடை ஆய்வு",
+    btnMute: "🔇 நிறுத்து",
     btnErase: "🗑 அழி",
     btnFlip: "⇄ திருப்பு",
     btnRetryCam: "📷 மீண்டும்",
@@ -190,7 +199,7 @@ const UI_STRINGS = {
     tryonBadge: "✨ விர்ச்சுவல் ட்ரை-ஆன் • முகம் பாதுகாப்பானது",
     newsTitle: "📰 முக்கிய செய்திகள் (HEADLINES)",
     weatherDescFallback: "வானிலை",
-    inputPlaceholder: "தமிழில் கேளுங்கள்...",
+    inputPlaceholder: "நெசவாளர்கள், பட்டு தயாரிப்பு அல்லது செய்திகள் கேளுங்கள்...",
     btnSend: "கேள்",
     btnClip: "🎙 குரல் கிளிப்",
     btnClipStop: "⏹ நிறுத்து",
@@ -204,10 +213,10 @@ const UI_STRINGS = {
     poseDenied: "📷 கேமரா அனுமதி இல்லை",
     poseUnavailable: "📷 கேமரா கிடைக்கவில்லை",
     needUploadMsg: "முதலில் உடை அல்லது சேலை படத்தை பதிவேற்றவும்.",
-    uploadReadyMsg: "படம் பதிவேற்றப்பட்டது! இப்போது 'ட்ரை-ஆன்' அழுத்தவும்.",
+    uploadReadyMsg: "படம் தயார்! நேரடி AR பொருத்தத்தைக் காண்க.",
     switchConfirm: "மொழி தமிழுக்கு மாற்றப்பட்டது.",
     erasedMsg: "அமர்வு அழிக்கப்பட்டது.",
-    greeting: (persona) => `வணக்கம்! நான் ${persona === "lisa" ? "லீசா" : "ஜார்விஸ்"}. உடை அல்லது சேலையை பதிவேற்றி முயற்சிக்கவும்!`,
+    greeting: (persona) => `வணக்கம்! நான் ${persona === "lisa" ? "லீசா" : "ஜார்விஸ்"}. உடை பதிவேற்றவும் அல்லது பட்டு நெசவு பற்றி கேளுங்கள்!`,
   },
   "ml-IN": {
     name: "Malayalam",
@@ -218,10 +227,11 @@ const UI_STRINGS = {
     wakePrompt: '🎤 "ജാർവിസ്" / "ലിസ" / "വോക്സ്" പറയൂ',
     listeningPrompt: "🟢 കേൾക്കുന്നു (മലയാളം)",
     loadingText: "⏳ പ്രോസസ്സ് ചെയ്യുന്നു...",
-    uploadBoxTitle: "👗 ഡ്രസ് / സാരി ട്രൈ-ഓൺ",
+    uploadBoxTitle: "👗 ഡ്രസ് / സാരി AR ട്രൈ-ഓൺ",
     uploadLabel: "📤 ഡ്രസ് / സാരി അപ്‌ലോഡ്",
     btnTryOn: "👗 ട്രൈ-ഓൺ",
     btnStyle: "👔 ഔട്ട്ഫിറ്റ് ചെക്ക്",
+    btnMute: "🔇 മ്യൂട്ട്",
     btnErase: "🗑 മായ്ക്കുക",
     btnFlip: "⇄ ഫ്ലിപ്പ്",
     btnRetryCam: "📷 വീണ്ടും",
@@ -244,10 +254,10 @@ const UI_STRINGS = {
     poseDenied: "📷 ക്യാമറ അനുമതി ഇല്ല",
     poseUnavailable: "📷 ക്യാമറ ലഭ്യമല്ല",
     needUploadMsg: "ആദ്യം ഡ്രസ് അല്ലെങ്കിൽ സാരിയുടെ ഫോട്ടോ അപ്‌ലോഡ് ചെയ്യൂ.",
-    uploadReadyMsg: "ഫോട്ടോ അപ്‌ലോഡ് ചെയ്തു! ഇപ്പോൾ 'ട്രൈ-ഓൺ' അമർത്തൂ.",
+    uploadReadyMsg: "ലൈവ് AR തയ്യാർ! ഫോട്ടോ എടുക്കാൻ 'ട്രൈ-ഓൺ' അമർത്തൂ.",
     switchConfirm: "ഭാഷ മലയാളത്തിലേക്ക് മാറ്റി.",
     erasedMsg: "സെഷൻ മായ്ച്ചു.",
-    greeting: (persona) => `നമസ്കാരം! ഞാൻ ${persona === "lisa" ? "ലിസ" : "ജാർവിസ്"} ആണ്. ഡ്രസ് അപ്‌ലോഡ് ചെയ്യൂ അല്ലെങ്കിൽ എന്തെങ്കിലും ചോദിക്കൂ!`,
+    greeting: (persona) => `നമസ്കാരം! ഞാൻ ${persona === "lisa" ? "ലിസ" : "ജാർവിസ്"} ആണ്.`,
   },
   "mr-IN": {
     name: "Marathi",
@@ -258,10 +268,11 @@ const UI_STRINGS = {
     wakePrompt: '🎤 "जार्विस" / "लिसा" / "व्हॉक्स" बोला',
     listeningPrompt: "🟢 ऐकत आहे (मराठी)",
     loadingText: "⏳ प्रक्रिया सुरू आहे...",
-    uploadBoxTitle: "👗 ड्रेस / सिल्क साडी ट्राय-ऑन",
+    uploadBoxTitle: "👗 ड्रेस / साडी AR ट्राय-ऑन",
     uploadLabel: "📤 ड्रेस / साडी अपलोड",
     btnTryOn: "👗 ट्राय-ऑन",
     btnStyle: "👔 आउटफिट चेक",
+    btnMute: "🔇 मूक",
     btnErase: "🗑 पुसा",
     btnFlip: "⇄ फ्लिप",
     btnRetryCam: "📷 पुन्हा",
@@ -284,10 +295,10 @@ const UI_STRINGS = {
     poseDenied: "📷 कॅमेरा नाकारला",
     poseUnavailable: "📷 कॅमेरा उपलब्ध नाही",
     needUploadMsg: "कृपया आधी ड्रेस किंवा साडीचा फोटो अपलोड करा.",
-    uploadReadyMsg: "फोटो अपलोड झाला! आता 'ट्राय-ऑन' दाबा.",
+    uploadReadyMsg: "लाइव्ह AR तयार आहे! फोटोसाठी 'ट्राय-ऑन' दाबा.",
     switchConfirm: "भाषा मराठीत बदलली आहे.",
     erasedMsg: "सेशन पुसले गेले.",
-    greeting: (persona) => `नमस्कार! मी ${persona === "lisa" ? "लिसा" : "जार्विस"} आहे. ड्रेस अपलोड करा किंवा बातम्या/हवामान विचारा!`,
+    greeting: (persona) => `नमस्कार! मी ${persona === "lisa" ? "लिसा" : "जार्विस"} आहे.`,
   },
   "bn-IN": {
     name: "Bengali",
@@ -298,10 +309,11 @@ const UI_STRINGS = {
     wakePrompt: '🎤 "জার্ভিস" / "লিসা" / "ভক্স" বলুন',
     listeningPrompt: "🟢 শুনছি (বাংলা)",
     loadingText: "⏳ প্রসেস হচ্ছে...",
-    uploadBoxTitle: "👗 ড্রেস / সিল্ক শাড়ি ট্রাই-অন",
+    uploadBoxTitle: "👗 ড্রেস / শাড়ি AR ট্রাই-অন",
     uploadLabel: "📤 ড্রেস / শাড়ি আপলোড",
     btnTryOn: "👗 ট্রাই-অন",
     btnStyle: "👔 আউটফিট চেক",
+    btnMute: "🔇 মিউট",
     btnErase: "🗑 মুছুন",
     btnFlip: "⇄ ফ্লিপ",
     btnRetryCam: "📷 আবার",
@@ -324,10 +336,10 @@ const UI_STRINGS = {
     poseDenied: "📷 ক্যামেরা ব্লক",
     poseUnavailable: "📷 ক্যামেরা নেই",
     needUploadMsg: "দয়া করে প্রথমে একটি ড্রেস বা শাড়ির ছবি আপলোড করুন।",
-    uploadReadyMsg: "ছবি আপলোড হয়েছে! এখন 'ট্রাই-অন' বোতামে ক্লিক করুন।",
+    uploadReadyMsg: "লাইভ AR প্রস্তুত! ছবির জন্য 'ট্রাই-অন' বোতামে ক্লিক করুন।",
     switchConfirm: "ভাষা বাংলায় পরিবর্তন করা হয়েছে।",
     erasedMsg: "সেশন মুছে ফেলা হয়েছে।",
-    greeting: (persona) => `নমস্কার! আমি ${persona === "lisa" ? "লিসা" : "জার্ভিস"}। ড্রেস বা শাড়ি আপলোড করে ট্রাই-অন দেখুন!`,
+    greeting: (persona) => `নমস্কার! আমি ${persona === "lisa" ? "লিসা" : "জার্ভিস"}।`,
   },
 };
 
@@ -335,16 +347,20 @@ let currentLang = "kn-IN";
 let currentPersona = "jarvis";
 let uploadedGarmentBase64 = null;
 let uploadedGarmentName = "";
+let uploadedGarmentCutoutCanvas = null; // Clean cutout canvas for live Lenskart-style AR!
+let arEnabled = true;
+
 let hasCameraConsent = false;
 let pendingConsentAction = null;
 
-// Voice & speech stability state (mirrors copyVOX non-fluctuating pattern)
+// Voice & speech stability state (fixes echo loop & continuous two-language speech)
 let conversationActive = false;
 let recognition = null;
 let recognitionRunning = false;
 let isProcessing = false;
 let isSpeaking = false;
 let ignoreInput = false;
+let speechCooldownUntil = 0;
 let speakCount = 0;
 let currentTTSAudio = null;
 let restartTimer = null;
@@ -355,8 +371,11 @@ let lastProcessedTime = 0;
 let mediaRecorder = null;
 let audioChunks = [];
 let isRecordingClip = false;
+
 let poseLandmarker = null;
+let imageSegmenter = null;
 let latestBodyLandmarks = null;
+let latestClothesMaskCanvas = null;
 let cameraReady = false;
 let mirrorFlipped = true;
 let booted = false;
@@ -407,15 +426,14 @@ window.fetchNews = async function () {
     const res = await fetch(`/api/news?lang=${encodeURIComponent(currentLang)}`);
     const data = await res.json();
     const list = data.headlines || [];
-    const text = list.join("\n");
-    box.innerText = text || "No headlines available.";
+    box.innerText = list.join("\n") || "No headlines available.";
     currentHeadlinesText = list.join(". ");
   } catch (_) {
     box.innerText = "1. Smart Mirror news feed ready";
   }
 };
 
-// ==================== CAMERA & SILENT MEDIAPIPE LANDMARKS ====================
+// ==================== CAMERA + LIVE LENSKART-STYLE AR SEGMENTATION ====================
 async function initCameraAndPose() {
   const video = document.getElementById("video");
   const poseEl = document.getElementById("pose-status");
@@ -477,7 +495,7 @@ async function initCameraAndPose() {
   video.onloadedmetadata = ensurePlay;
   ensurePlay();
 
-  setupSilentPoseLandmarker(video);
+  setupMediaPipeAR(video);
 }
 
 window.retryCamera = function () {
@@ -489,64 +507,261 @@ window.flipMirror = function () {
   document.getElementById("video").classList.toggle("mirrored", mirrorFlipped);
 };
 
-async function setupSilentPoseLandmarker(video) {
+window.toggleLiveAR = function () {
+  arEnabled = !arEnabled;
+  document.getElementById("btn-ar-toggle").innerText = arEnabled ? "🪄 AR Fit: ON" : "🪄 AR Fit: OFF";
+  if (!arEnabled) {
+    const ar = document.getElementById("arCanvas");
+    if (ar) ar.getContext("2d").clearRect(0, 0, ar.width, ar.height);
+  }
+};
+
+async function setupMediaPipeAR(video) {
   try {
     const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
     const filesetResolver = await vision.FilesetResolver.forVisionTasks(
       "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
     );
-    poseLandmarker = await vision.PoseLandmarker.createFromOptions(filesetResolver, {
-      baseOptions: {
-        modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-      },
-      runningMode: "VIDEO",
-      numPoses: 1,
-    });
-    let lastTs = 0;
-    const step = (ts) => {
-      if (poseLandmarker && video.readyState >= 2 && ts - lastTs > 900) {
-        lastTs = ts;
+
+    const [poseInst, segInst] = await Promise.all([
+      vision.PoseLandmarker.createFromOptions(filesetResolver, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+        },
+        runningMode: "VIDEO",
+        numPoses: 1,
+      }),
+      vision.ImageSegmenter.createFromOptions(filesetResolver, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
+        },
+        runningMode: "VIDEO",
+        outputCategoryMask: true,
+        outputConfidenceMasks: false,
+      }).catch(() => null),
+    ]);
+
+    poseLandmarker = poseInst;
+    imageSegmenter = segInst;
+
+    let lastDetectTs = 0;
+    const renderLoop = (ts) => {
+      if (video.readyState >= 2 && ts - lastDetectTs > 85) {
+        lastDetectTs = ts;
         try {
-          const res = poseLandmarker.detectForVideo(video, ts);
-          if (res && res.landmarks && res.landmarks[0]) {
-            const lm = res.landmarks[0];
-            // Flip x coordinates if video display is mirrored to match capture canvas
-            const fx = (x) => (mirrorFlipped ? 1 - x : x);
-            const nose = lm[0];
-            const ls = lm[11];
-            const rs = lm[12];
-            const lh = lm[23];
-            const rh = lm[24];
-            if (nose && ls && rs) {
-              const leftX = Math.min(fx(ls.x), fx(rs.x));
-              const rightX = Math.max(fx(ls.x), fx(rs.x));
-              const shoulderW = Math.max(0.18, rightX - leftX);
-              const faceW = Math.min(0.45, shoulderW * 0.62);
-              const faceH = faceW * 1.15;
-              const shoulderY = (ls.y + rs.y) / 2;
-              const waistY = lh && rh ? (lh.y + rh.y) / 2 : shoulderY + 0.35;
-              latestBodyLandmarks = {
-                face_box: {
-                  x: Math.max(0, fx(nose.x) - faceW / 2),
-                  y: Math.max(0, nose.y - faceH * 0.55),
-                  w: faceW,
-                  h: faceH,
-                },
-                shoulders: { left_x: leftX, right_x: rightX, y: shoulderY },
-                waist_y: waistY,
-              };
+          if (poseLandmarker) {
+            const pRes = poseLandmarker.detectForVideo(video, ts);
+            if (pRes && pRes.landmarks && pRes.landmarks[0]) {
+              const lm = pRes.landmarks[0];
+              const fx = (x) => (mirrorFlipped ? 1 - x : x);
+              const nose = lm[0];
+              const ls = lm[11];
+              const rs = lm[12];
+              const lh = lm[23];
+              const rh = lm[24];
+              if (nose && ls && rs) {
+                const leftX = Math.min(fx(ls.x), fx(rs.x));
+                const rightX = Math.max(fx(ls.x), fx(rs.x));
+                const shoulderW = Math.max(0.18, rightX - leftX);
+                const faceW = Math.min(0.42, shoulderW * 0.60);
+                const faceH = faceW * 1.15;
+                const shoulderY = (ls.y + rs.y) / 2;
+                const waistY = lh && rh ? (lh.y + rh.y) / 2 : shoulderY + 0.36;
+                latestBodyLandmarks = {
+                  face_box: {
+                    x: Math.max(0, fx(nose.x) - faceW / 2),
+                    y: Math.max(0, nose.y - faceH * 0.55),
+                    w: faceW,
+                    h: faceH,
+                  },
+                  shoulders: { left_x: leftX, right_x: rightX, y: shoulderY },
+                  waist_y: waistY,
+                };
+              }
             }
           }
+
+          if (imageSegmenter && (arEnabled || uploadedGarmentCutoutCanvas)) {
+            const seg = imageSegmenter.segmentForVideo(video, ts);
+            if (seg && seg.categoryMask) {
+              updateClothesMaskCanvas(seg.categoryMask);
+              seg.categoryMask.close();
+            }
+          }
+
+          drawLiveARGarmentOverlay(video);
         } catch (_) {}
       }
-      requestAnimationFrame(step);
+      requestAnimationFrame(renderLoop);
     };
-    requestAnimationFrame(step);
-  } catch (_) {}
+    requestAnimationFrame(renderLoop);
+  } catch (err) {
+    console.warn("MediaPipe AR optional fallback:", err);
+  }
 }
 
-// ==================== DRESS / SILK SAREE UPLOAD ====================
+function updateClothesMaskCanvas(categoryMask) {
+  const mw = categoryMask.width;
+  const mh = categoryMask.height;
+  const data = categoryMask.getAsUint8Array();
+
+  if (!latestClothesMaskCanvas) {
+    latestClothesMaskCanvas = document.createElement("canvas");
+  }
+  latestClothesMaskCanvas.width = mw;
+  latestClothesMaskCanvas.height = mh;
+  const ctx = latestClothesMaskCanvas.getContext("2d");
+  const imgData = ctx.createImageData(mw, mh);
+  const out = imgData.data;
+
+  // Class 4 = Clothes in selfie_multiclass_256x256 (0=bg, 1=hair, 2=body-skin, 3=face-skin, 4=clothes, 5=accessories)
+  for (let i = 0; i < data.length; i++) {
+    const cls = data[i];
+    const p = i * 4;
+    if (cls === 4) {
+      out[p] = 255;
+      out[p + 1] = 255;
+      out[p + 2] = 255;
+      out[p + 3] = 240;
+    } else {
+      out[p + 3] = 0;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+function drawLiveARGarmentOverlay(video) {
+  const ar = document.getElementById("arCanvas");
+  if (!ar) return;
+  const vw = video.videoWidth || window.innerWidth;
+  const vh = video.videoHeight || window.innerHeight;
+  if (ar.width !== vw || ar.height !== vh) {
+    ar.width = vw;
+    ar.height = vh;
+  }
+  const ctx = ar.getContext("2d");
+  ctx.clearRect(0, 0, vw, vh);
+
+  if (!arEnabled || !uploadedGarmentCutoutCanvas || !latestBodyLandmarks) return;
+
+  const sh = latestBodyLandmarks.shoulders;
+  const leftX = sh.left_x * vw;
+  const rightX = sh.right_x * vw;
+  const shoulderW = Math.max(vw * 0.22, rightX - leftX);
+  const targetW = shoulderW * 1.48;
+  const centerX = (leftX + rightX) / 2;
+  const startY = Math.max(0, sh.y * vh - vh * 0.03);
+  const targetH = Math.max(vh * 0.35, vh - startY);
+  const startX = centerX - targetW / 2;
+
+  ctx.save();
+  // Step 1: Draw uploaded clean garment cutout aligned to live shoulders
+  ctx.drawImage(uploadedGarmentCutoutCanvas, startX, startY, targetW, targetH);
+
+  // Step 2: Clip strictly to MediaPipe Class-4 Clothes silhouette (mirrored to match #video)
+  if (latestClothesMaskCanvas) {
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.save();
+    if (mirrorFlipped) {
+      ctx.translate(vw, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.filter = "blur(3px)";
+    ctx.drawImage(latestClothesMaskCanvas, 0, 0, vw, vh);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ==================== CLEAN GARMENT CUTOUT ON UPLOAD ====================
+function extractCleanGarmentCutoutCanvas(img) {
+  const maxDim = 640;
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  let w = Math.max(1, Math.round(img.width * scale));
+  let h = Math.max(1, Math.round(img.height * scale));
+
+  // If wide screenshot with walls/frames around the dress/saree, center-crop garment region first
+  let sx = 0,
+    sy = 0,
+    sw = img.width,
+    sh = img.height;
+  if (img.width / img.height > 1.05) {
+    sx = Math.round(img.width * 0.24);
+    sy = Math.round(img.height * 0.08);
+    sw = Math.round(img.width * 0.52);
+    sh = Math.round(img.height * 0.86);
+    w = Math.max(1, Math.round(sw * scale));
+    h = Math.max(1, Math.round(sh * scale));
+  }
+
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+
+  // Fast border-connected flood-fill background removal in JS
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const visited = new Uint8Array(w * h);
+  const queue = [];
+
+  for (let x = 0; x < w; x += 2) {
+    queue.push(x);
+    visited[x] = 1;
+  }
+  for (let y = 0; y < h; y += 2) {
+    const l = y * w;
+    const r = y * w + (w - 1);
+    if (!visited[l]) {
+      visited[l] = 1;
+      queue.push(l);
+    }
+    if (!visited[r]) {
+      visited[r] = 1;
+      queue.push(r);
+    }
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const idx = queue[head++];
+    const p = idx * 4;
+    const r0 = d[p],
+      g0 = d[p + 1],
+      b0 = d[p + 2];
+    const maxC = Math.max(r0, g0, b0),
+      minC = Math.min(r0, g0, b0);
+    // Keep saturated garment colors (reds, pinks, golds, blues, greens); erase neutral walls/white
+    if (d[p + 3] < 40 || (maxC - minC < 44 && maxC > 115)) {
+      d[p + 3] = 0;
+      const x = idx % w;
+      const y = (idx - x) / w;
+      const neighbors = [
+        x > 0 ? idx - 1 : -1,
+        x + 1 < w ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y + 1 < h ? idx + w : -1,
+      ];
+      for (const n of neighbors) {
+        if (n >= 0 && !visited[n]) {
+          const np = n * 4;
+          const dist =
+            Math.abs(d[np] - r0) + Math.abs(d[np + 1] - g0) + Math.abs(d[np + 2] - b0);
+          if (dist < 42) {
+            visited[n] = 1;
+            queue.push(n);
+          }
+        }
+      }
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return c;
+}
+
 window.handleGarmentUpload = function (event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
@@ -555,14 +770,10 @@ window.handleGarmentUpload = function (event) {
   reader.onload = (e) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 768;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(img.width * scale));
-      c.height = Math.max(1, Math.round(img.height * scale));
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      const mime = file.type === "image/png" ? "image/png" : "image/jpeg";
-      uploadedGarmentBase64 = c.toDataURL(mime, 0.9);
+      // Stop any active speech cleanly first so upload never triggers overlapping languages
+      stopAllTTS();
+      uploadedGarmentCutoutCanvas = extractCleanGarmentCutoutCanvas(img);
+      uploadedGarmentBase64 = uploadedGarmentCutoutCanvas.toDataURL("image/png");
 
       const thumb = document.getElementById("uploaded-garment-thumb");
       const nameEl = document.getElementById("uploaded-file-name");
@@ -573,6 +784,7 @@ window.handleGarmentUpload = function (event) {
       document.getElementById("clear-upload-btn").classList.remove("hidden");
 
       setAIResponse(ui("uploadReadyMsg"));
+      // Speak ONCE strictly in the active language (no double voice)
       speakOnce(ui("uploadReadyMsg"));
     };
     img.src = e.target.result;
@@ -583,14 +795,17 @@ window.handleGarmentUpload = function (event) {
 window.clearUploadedGarment = function () {
   uploadedGarmentBase64 = null;
   uploadedGarmentName = "";
+  uploadedGarmentCutoutCanvas = null;
   const input = document.getElementById("garment-upload-input");
   if (input) input.value = "";
   document.getElementById("uploaded-garment-thumb").classList.add("hidden");
   document.getElementById("uploaded-file-name").classList.add("hidden");
   document.getElementById("clear-upload-btn").classList.add("hidden");
+  const ar = document.getElementById("arCanvas");
+  if (ar) ar.getContext("2d").clearRect(0, 0, ar.width, ar.height);
 };
 
-// ==================== PERSONA (JARVIS & LISA) ====================
+// ==================== PERSONA (JARVIS & LISA) & SENTIMENT ====================
 window.setPersona = function (persona, announce = true) {
   currentPersona = persona === "lisa" ? "lisa" : "jarvis";
   document.getElementById("persona-jarvis-btn").classList.toggle("active", currentPersona === "jarvis");
@@ -609,6 +824,12 @@ function updateAIHeader() {
   document.getElementById("ai-status").innerText = `${icon} • VOX AI`;
 }
 
+function updateSentimentBadge(sentiment) {
+  const el = document.getElementById("sentiment-pill");
+  if (!el || !sentiment) return;
+  el.innerText = sentiment.badge || "😐 Neutral";
+}
+
 // ==================== FULL 8-LANGUAGE UI LOCALIZATION ====================
 function applyLanguageUI() {
   document.documentElement.lang = ui("tts");
@@ -620,6 +841,7 @@ function applyLanguageUI() {
   document.getElementById("upload-garment-label").innerText = ui("uploadLabel");
   document.getElementById("btn-tryon").innerText = ui("btnTryOn");
   document.getElementById("btn-style").innerText = ui("btnStyle");
+  document.getElementById("btn-mute").innerText = ui("btnMute");
   document.getElementById("btn-erase").innerText = ui("btnErase");
   document.getElementById("flip-cam-btn").innerText = ui("btnFlip");
   document.getElementById("retry-cam-btn").innerText = ui("btnRetryCam");
@@ -644,6 +866,7 @@ function applyLanguageUI() {
 
 function setLanguage(langCode, speakConfirmation = true) {
   if (!UI_STRINGS[langCode]) return;
+  stopAllTTS();
   currentLang = langCode;
 
   document.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -656,11 +879,11 @@ function setLanguage(langCode, speakConfirmation = true) {
   if (recognition) {
     safeStop();
     recognition.lang = currentLang;
-    setTimeout(() => safeStart(150), 150);
+    setTimeout(() => safeStart(200), 200);
   }
 
   if (speakConfirmation) {
-    const msg = ui("switchConfirm") + " " + ui("greeting")(currentPersona);
+    const msg = ui("switchConfirm");
     setAIResponse(msg);
     speakOnce(msg);
   }
@@ -704,11 +927,6 @@ function captureInMemoryFrameBase64() {
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#161c26";
     ctx.fillRect(0, 0, 480, 640);
-    ctx.fillStyle = "#2b3547";
-    ctx.beginPath();
-    ctx.arc(240, 150, 56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(145, 220, 190, 340);
     return canvas.toDataURL("image/jpeg", 0.9);
   }
 
@@ -728,6 +946,23 @@ function captureInMemoryFrameBase64() {
   return dataUrl;
 }
 
+function getClothesMaskBase64() {
+  if (!latestClothesMaskCanvas) return null;
+  const tmp = document.createElement("canvas");
+  tmp.width = latestClothesMaskCanvas.width;
+  tmp.height = latestClothesMaskCanvas.height;
+  const ctx = tmp.getContext("2d");
+  ctx.save();
+  if (mirrorFlipped) {
+    ctx.scale(-1, 1);
+    ctx.drawImage(latestClothesMaskCanvas, -tmp.width, 0);
+  } else {
+    ctx.drawImage(latestClothesMaskCanvas, 0, 0);
+  }
+  ctx.restore();
+  return tmp.toDataURL("image/png");
+}
+
 window.clearTryOnPreview = function () {
   document.getElementById("tryon-stage").classList.add("hidden");
   document.getElementById("tryon-result-img").src = "";
@@ -735,6 +970,7 @@ window.clearTryOnPreview = function () {
 };
 
 window.endSessionAndErase = async function () {
+  stopAllTTS();
   clearTryOnPreview();
   clearUploadedGarment();
   hasCameraConsent = false;
@@ -776,6 +1012,7 @@ async function sendToVoxBackend(queryText, options = {}) {
       garment_category: garmentCat,
       garment_name: uploadedGarmentName || "",
       body_landmarks: latestBodyLandmarks || null,
+      clothes_mask_base64: options.intentHint === "VIRTUAL_TRYON" ? getClothesMaskBase64() : null,
     };
 
     const res = await fetch("/api/orchestrate", {
@@ -786,6 +1023,10 @@ async function sendToVoxBackend(queryText, options = {}) {
     const data = await res.json();
     loadingEl.classList.add("hidden");
     isProcessing = false;
+
+    if (data.sentiment) {
+      updateSentimentBadge(data.sentiment);
+    }
 
     if (data.needs_consent) {
       ensureConsent(() => {
@@ -810,7 +1051,7 @@ async function sendToVoxBackend(queryText, options = {}) {
     loadingEl.classList.add("hidden");
     isProcessing = false;
     setAIResponse("Unable to reach VOX AI backend.");
-    safeStart(300);
+    safeStart(400);
   }
 }
 
@@ -847,7 +1088,7 @@ window.handleTextQuery = function (event) {
   processTranscript(text);
 };
 
-// ==================== NON-FLUCTUATING WAKE WORD & VOICE ENGINE (PORTED FROM copyVOX) ====================
+// ==================== NON-FLUCTUATING WAKE WORD & VOICE ENGINE ====================
 function detectPersonaWakeWord(text) {
   const c = (text || "").toLowerCase();
   if (
@@ -883,7 +1124,6 @@ function stripWakeWord(text) {
 function checkVoiceControls(text) {
   const q = (text || "").toLowerCase();
 
-  // Language switch commands
   if (/\b(kannada|kannad)\b/i.test(q) || q.includes("ಕನ್ನಡ")) return setLanguage("kn-IN", true), true;
   if (/\b(telugu|thelungu)\b/i.test(q) || q.includes("తెలుగు")) return setLanguage("te-IN", true), true;
   if (/\b(hindi|hindhi)\b/i.test(q) || q.includes("हिन्दी") || q.includes("हिंदी")) return setLanguage("hi-IN", true), true;
@@ -893,7 +1133,6 @@ function checkVoiceControls(text) {
   if (/\b(bengali|bangla)\b/i.test(q) || q.includes("বাংলা")) return setLanguage("bn-IN", true), true;
   if (/\b(english)\b/i.test(q)) return setLanguage("en-IN", true), true;
 
-  // Explicit persona switch
   if ((q.includes("switch") || q.includes("change") || q.includes("female")) && detectPersonaWakeWord(text) === "lisa") {
     setPersona("lisa", true);
     return true;
@@ -910,7 +1149,7 @@ function processTranscript(rawText) {
   if (!rawText || !rawText.trim() || isProcessing) return;
 
   const now = Date.now();
-  if (rawText.trim() === lastProcessedText && now - lastProcessedTime < 1800) {
+  if (rawText.trim() === lastProcessedText && now - lastProcessedTime < 2200) {
     return;
   }
   lastProcessedText = rawText.trim();
@@ -941,7 +1180,6 @@ function processTranscript(rawText) {
 
   if (checkVoiceControls(cleaned)) return;
 
-  // Instant Local Answers: Time, Weather, Top Headlines
   if (/\b(time|current time)\b/i.test(q) || q.includes("ಸಮಯ") || q.includes("समय")) {
     const timeStr = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
     const msg = currentLang === "kn-IN" ? `ಈಗ ಸಮಯ ${timeStr}.` : `The time is ${timeStr}.`;
@@ -992,7 +1230,10 @@ function setupSpeechRecognition() {
   };
 
   recognition.onresult = (event) => {
-    if (ignoreInput || isProcessing) return;
+    // Critical anti-echo guard: never pick up mirror's own speaker output
+    if (isSpeaking || ignoreInput || isProcessing || Date.now() < speechCooldownUntil) {
+      return;
+    }
 
     let finalTranscript = "";
     let interimTranscript = "";
@@ -1010,11 +1251,6 @@ function setupSpeechRecognition() {
     const heard = (finalTranscript || interimTranscript).trim();
     if (!heard) return;
     document.getElementById("transcript").innerText = "👂 " + heard;
-
-    // Barge-in if user speaks clearly while AI is talking
-    if (conversationActive && isSpeaking && heard.length > 2) {
-      stopAllTTS();
-    }
 
     if (checkVoiceControls(heard) || checkVoiceControls(allAlternatives)) {
       if (silenceDebounceTimer) clearTimeout(silenceDebounceTimer);
@@ -1050,24 +1286,24 @@ function setupSpeechRecognition() {
       if (silenceDebounceTimer) clearTimeout(silenceDebounceTimer);
       const snapshot = interimTranscript.trim();
       silenceDebounceTimer = setTimeout(() => {
-        if (conversationActive && !isProcessing) processTranscript(snapshot);
-      }, 550);
+        if (conversationActive && !isProcessing && !isSpeaking) processTranscript(snapshot);
+      }, 650);
     }
   };
 
   recognition.onerror = (ev) => {
     recognitionRunning = false;
     if (ev.error === "not-allowed" || ev.error === "service-not-allowed") return;
-    if (!isSpeaking && !isProcessing) safeStart(500);
+    if (!isSpeaking && !isProcessing) safeStart(600);
   };
 
   recognition.onend = () => {
     recognitionRunning = false;
-    if (!isSpeaking && !isProcessing) safeStart(350);
+    if (!isSpeaking && !isProcessing) safeStart(450);
   };
 }
 
-function safeStart(delay = 250) {
+function safeStart(delay = 300) {
   if (restartTimer) clearTimeout(restartTimer);
   restartTimer = setTimeout(() => {
     if (!recognition || recognitionRunning || isSpeaking || isProcessing) return;
@@ -1092,7 +1328,7 @@ window.toggleManualMic = function () {
   conversationActive = !conversationActive;
   document.getElementById("pulseRing").style.display = conversationActive ? "block" : "none";
   document.getElementById("wake-status").innerText = conversationActive ? ui("listeningPrompt") : ui("wakePrompt");
-  if (conversationActive) safeStart(100);
+  if (conversationActive) safeStart(120);
 };
 
 // ==================== WHISPER CLIP FALLBACK ====================
@@ -1144,10 +1380,13 @@ window.toggleWhisperClip = async function () {
   }
 };
 
-// ==================== TTS WITH JARVIS (MALE) & LISA (FEMALE) VOICES ====================
+// ==================== TTS WITH STRICT SINGLE-LANGUAGE & ZERO ECHO ====================
 function stopAllTTS() {
   if (currentTTSAudio) {
     try {
+      // Clear handlers BEFORE setting src="" so Chrome NEVER fires onerror->fallback TTS!
+      currentTTSAudio.onended = null;
+      currentTTSAudio.onerror = null;
       currentTTSAudio.pause();
       currentTTSAudio.src = "";
     } catch (_) {}
@@ -1162,14 +1401,22 @@ function stopAllTTS() {
   ignoreInput = false;
 }
 
+window.silenceVoice = function () {
+  speakCount++;
+  stopAllTTS();
+  speechCooldownUntil = Date.now() + 400;
+  safeStart(450);
+};
+
 function speakOnce(text) {
   speakCount++;
   const myCount = speakCount;
   stopAllTTS();
+  safeStop(); // Pause mic while AI speaks so mic NEVER echoes its own voice!
 
-  const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 220);
+  const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 260);
   if (!clean) {
-    safeStart(150);
+    safeStart(250);
     return;
   }
 
@@ -1182,10 +1429,11 @@ function speakOnce(text) {
     done = true;
     isSpeaking = false;
     ignoreInput = false;
-    safeStart(200);
+    speechCooldownUntil = Date.now() + 850;
+    safeStart(900);
   };
 
-  const watchdog = setTimeout(finishSpeech, Math.max(2500, Math.min(5000, clean.length * 65)));
+  const watchdog = setTimeout(finishSpeech, Math.max(3000, Math.min(8000, clean.length * 75)));
   const ttsLang = ui("tts");
 
   if (ttsLang === "en" || currentLang === "en-IN") {
@@ -1204,12 +1452,14 @@ function speakOnce(text) {
     finishSpeech();
   };
   audio.onerror = () => {
+    if (myCount !== speakCount) return;
     playBrowserTTS(clean, currentLang, () => {
       clearTimeout(watchdog);
       finishSpeech();
     });
   };
   audio.play().catch(() => {
+    if (myCount !== speakCount) return;
     playBrowserTTS(clean, currentLang, () => {
       clearTimeout(watchdog);
       finishSpeech();
@@ -1265,7 +1515,7 @@ function bootMirror() {
   setInterval(fetchNews, 15 * 60 * 1000);
   initCameraAndPose();
   setupSpeechRecognition();
-  safeStart(250);
+  safeStart(300);
   setAIResponse(ui("greeting")(currentPersona));
 }
 

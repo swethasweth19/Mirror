@@ -36,6 +36,7 @@ from backend.db import (
     upsert_catalogue_item,
 )
 from backend.languages import SUPPORTED_LANGUAGES, classify_intent, detect_language
+from backend.sentiment import analyze_sentiment
 from backend.vton import run_virtual_tryon
 
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
@@ -178,10 +179,12 @@ def api_orchestrate():
     garment_category = (body.get("garment_category") or "Saree").strip()
     garment_name = (body.get("garment_name") or "").strip()
     body_landmarks = body.get("body_landmarks")
+    clothes_mask_base64 = body.get("clothes_mask_base64")
 
     detected_lang = current_lang if strict_lang and not any("\u0900" <= c <= "\u0D7F" for c in query) else detect_language(query, current_lang=current_lang)
     intent_info = classify_intent(query, intent_hint=intent_hint, has_image=bool(image_base64))
     intent = intent_info["intent"]
+    sentiment_info = analyze_sentiment(query)
 
     catalogue = list_catalogue(active_only=True)
     if garment_image_base64 and (not catalogue_id or catalogue_id == "CUSTOM-UPLOAD"):
@@ -254,6 +257,7 @@ def api_orchestrate():
                 garment_image_base64=garment_image_base64,
                 garment_category=garment_category,
                 body_landmarks=body_landmarks,
+                clothes_mask_base64=clothes_mask_base64,
             )
             preview_image_base64 = vton_out["preview_image_base64"]
             vton_provider = vton_out["provider"]
@@ -266,13 +270,16 @@ def api_orchestrate():
             selected_item=selected_item,
             image_base64=image_base64 if has_consent else None,
             persona=persona,
+            sentiment_info=sentiment_info,
         )
 
     # Clear customer & uploaded garment buffers immediately after processing
     image_base64 = None
     garment_image_base64 = None
+    clothes_mask_base64 = None
     body.pop("image_base64", None)
     body.pop("garment_image_base64", None)
+    body.pop("clothes_mask_base64", None)
 
     latency_ms = int((time.perf_counter() - t0) * 1000)
     log_anonymous_event(
@@ -280,6 +287,7 @@ def api_orchestrate():
         intent=intent,
         language=detected_lang,
         latency_ms=latency_ms,
+        sentiment=sentiment_info["label"],
     )
 
     tts_lang = SUPPORTED_LANGUAGES.get(detected_lang, SUPPORTED_LANGUAGES["kn-IN"])["tts"]
@@ -289,6 +297,7 @@ def api_orchestrate():
             "intent": intent,
             "intent_confidence": intent_info["confidence"],
             "intent_source": intent_info["source"],
+            "sentiment": sentiment_info,
             "language": detected_lang,
             "tts_lang": tts_lang,
             "catalogue_item": selected_item,

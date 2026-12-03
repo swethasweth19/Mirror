@@ -7,12 +7,12 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Live Mirrored Camera Stream (strictly in-memory; never saved to disk) -->
+  <!-- Live Mirrored Camera Stream (in-memory only; never written to disk) -->
   <video id="video" class="mirrored" autoplay muted playsinline></video>
   <canvas id="captureCanvas" class="hidden-canvas"></canvas>
 
   <div class="mirror" id="main-mirror">
-    <!-- Virtual Try-On Result Overlay (full face-protected photo) -->
+    <!-- Virtual Try-On Result Overlay (full photo with protected face) -->
     <div id="tryon-stage" class="tryon-stage hidden">
       <div class="tryon-header">
         <span id="tryon-badge">✨ VIRTUAL TRY-ON • FACE PROTECTED</span>
@@ -25,19 +25,17 @@
       <div id="tryon-meta" class="tryon-meta"></div>
     </div>
 
-    <!-- Top-Left: Clock, Date & Cluster Identity -->
+    <!-- Top-Left: Clock & Date -->
     <div class="widget top-left">
-      <div class="brand-tag" id="brand-tag">VOX AI • ಕರ್ನಾಟಕ ಕೈಮಗ್ಗ ಮತ್ತು ರೇಷ್ಮೆ</div>
+      <div class="brand-tag" id="brand-tag">VOX AI • ಸ್ಮಾರ್ಟ್ ಮಿರರ್</div>
       <div id="clock">00:00</div>
       <div id="date">Loading...</div>
     </div>
 
-    <!-- Top-Center: Privacy Pill, Persona Toggle (Jarvis/Lisa), 8-Language Bar, Voice Status -->
+    <!-- Top-Center: Persona (Jarvis / Lisa), 8 Languages, Privacy & Steady Voice Status -->
     <div class="top-center">
       <div class="status-pills-row">
-        <div class="privacy-pill" id="privacy-pill">
-          🔒 ಮೆಮೊರಿಯಲ್ಲಿ ಮಾತ್ರ • ಸೆಷನ್ ನಂತರ ಫೋಟೋ ಅಳಿಸಲಾಗುತ್ತದೆ
-        </div>
+        <div class="privacy-pill" id="privacy-pill">🔒 ಮೆಮೊರಿಯಲ್ಲಿ ಮಾತ್ರ • ಸುರಕ್ಷಿತ</div>
         <div class="persona-bar" role="group" aria-label="Voice Persona">
           <button class="persona-btn active" data-persona="jarvis" id="persona-jarvis-btn" onclick="setPersona('jarvis', true)">
             🤵 Jarvis (Male)
@@ -60,83 +58,87 @@
       </div>
 
       <div class="voice-hub" id="voice-hub" onclick="toggleManualMic()">
-        <div id="wake-status">🎤 "ಜಾರ್ವಿಸ್" ಅಥವಾ "ವೋಕ್ಸ್" ಎಂದು ಹೇಳಿ</div>
+        <div id="wake-status">🎤 "ಜಾರ್ವಿಸ್" / "ಲೀಸಾ" / "ವೋಕ್ಸ್" ಎಂದು ಹೇಳಿ</div>
         <div class="pulse-ring" id="pulseRing"></div>
         <div id="transcript"></div>
         <div id="loading" class="hidden">⏳ ಪ್ರಕ್ರಿಯೆ ನಡೆಯುತ್ತಿದೆ...</div>
       </div>
     </div>
 
-    <!-- Top-Right: Pose/Camera Status + Active Saree + Quick Actions -->
+    <!-- Top-Right: Weather + Camera Controls + Dress/Saree Try-On Upload -->
     <div class="widget top-right">
+      <div class="weather-box">
+        <div id="weather">🌤 --°C</div>
+        <div id="weather-desc">WEATHER</div>
+        <div id="weather-city">BANGALORE, IN</div>
+      </div>
+
       <div class="pose-row">
-        <div id="pose-status" class="pose-badge">📷 ಕ್ಯಾಮೆರಾ ಪ್ರಾರಂಭಿಸಲಾಗುತ್ತಿದೆ...</div>
-        <button id="retry-cam-btn" class="cam-retry-btn hidden" onclick="retryCamera()">📷 Retry Camera</button>
+        <div id="pose-status" class="pose-badge">📷 ಕ್ಯಾಮೆರಾ ಸಿದ್ಧ</div>
+        <button id="retry-cam-btn" class="cam-retry-btn hidden" onclick="retryCamera()">📷 Retry</button>
         <button id="flip-cam-btn" class="cam-flip-btn" onclick="flipMirror()">⇄ Flip</button>
       </div>
-      <div id="active-saree-card" class="saree-card">
-        <div class="saree-card-label" id="saree-card-label">ಆಯ್ಕೆ ಮಾಡಿದ ಸೀರೆ</div>
-        <div class="active-saree-top">
-          <img id="uploaded-garment-thumb" class="garment-thumb hidden" alt="Uploaded dress or saree" />
-          <div class="active-saree-text">
-            <div id="active-saree-name">Loading catalogue...</div>
-            <div id="active-saree-sub"></div>
-          </div>
-        </div>
-        <div id="active-saree-story" class="saree-story"></div>
+
+      <div class="tryon-upload-box">
+        <div class="upload-box-header" id="upload-box-title">👗 ಉಡುಪು / ರೇಷ್ಮೆ ಸೀರೆ ಟ್ರೈ-ಆನ್</div>
         <div class="upload-row">
+          <img id="uploaded-garment-thumb" class="garment-thumb hidden" alt="Uploaded garment" />
           <label class="upload-pill" for="garment-upload-input" id="upload-garment-label">
-            📤 ಅಪ್ಲೋಡ್ ಡ್ರೆಸ್ / ಸೀರೆ
+            📤 Upload Dress / Saree
           </label>
           <input id="garment-upload-input" type="file" accept="image/*" class="hidden" onchange="handleGarmentUpload(event)" />
           <select id="garment-category-select" class="garment-cat-select" aria-label="Garment type">
             <option value="Saree">Saree</option>
-            <option value="Dress">Dress / Kurta</option>
+            <option value="Dress">Dress</option>
           </select>
           <button id="clear-upload-btn" class="cam-flip-btn hidden" onclick="clearUploadedGarment()">✕</button>
         </div>
+        <div id="uploaded-file-name" class="uploaded-name hidden"></div>
       </div>
+
       <div class="quick-actions">
-        <button class="action-btn gold" id="btn-tryon" onclick="triggerTryOnFlow()">👗 ಟ್ರೈ-ಆನ್</button>
-        <button class="action-btn" id="btn-scan" onclick="triggerCatalogueScan()">🏷 ಸೀರೆ ಮಾಹಿತಿ</button>
-        <button class="action-btn" id="btn-style" onclick="triggerStylingAdvice()">✨ ಸ್ಟೈಲ್ ಸಲಹೆ</button>
-        <button class="action-btn danger" id="btn-erase" onclick="endSessionAndErase()">🗑 ಸೆಷನ್ ಅಳಿಸಿ</button>
-        <a class="action-btn subtle" id="btn-portal" href="/portal" target="_blank">📊 ಮಾರಾಟಗಾರರ ಪೋರ್ಟಲ್</a>
+        <button class="action-btn gold" id="btn-tryon" onclick="triggerTryOnFlow()">👗 Try On</button>
+        <button class="action-btn" id="btn-style" onclick="triggerStylingAdvice()">👔 Outfit Check</button>
+        <button class="action-btn danger" id="btn-erase" onclick="endSessionAndErase()">🗑 Erase</button>
       </div>
     </div>
 
-    <!-- Bottom-Left: Live SQLite Catalogue Strip -->
+    <!-- Bottom-Left: Top Headlines (Live News) -->
     <div class="widget bottom-left">
-      <div class="panel-title" id="catalogue-panel-title">🧵 ಅಂಗಡಿ ಕ್ಯಾಟಲಾಗ್ (ಟ್ಯಾಪ್ ಮಾಡಿ ಅಥವಾ ಮಾತನಾಡಿ)</div>
-      <div id="catalogue-strip" class="catalogue-strip"></div>
+      <div class="headlines-header">
+        <div class="panel-title" id="news-title">📰 TOP HEADLINES</div>
+        <button class="mini-refresh-btn" id="news-refresh-btn" onclick="fetchNews()">↻</button>
+      </div>
+      <div id="news-items" class="news-list">Loading headlines...</div>
     </div>
 
-    <!-- Bottom-Right: AI Assistant Spoken Captions -->
+    <!-- Bottom-Right: Jarvis / Lisa AI Spoken Response -->
     <div class="widget bottom-right">
       <div id="ai-status" class="panel-title">🤵 JARVIS • VOX AI</div>
-      <div id="ai-response">ನಮಸ್ಕಾರ! ನಾನು ಜಾರ್ವಿಸ್. ಸೀರೆ ತೋರಿಸಲು ಅಥವಾ ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಗಾಗಿ ಮಾತನಾಡಿ.</div>
+      <div id="ai-response">ನಮಸ್ಕಾರ! ನಾನು ಜಾರ್ವಿಸ್. ಡ್ರೆಸ್ ಅಥವಾ ರೇಷ್ಮೆ ಸೀರೆ ಫೋಟೋ ಅಪ್ಲೋಡ್ ಮಾಡಿ ಟ್ರೈ-ಆನ್ ನೋಡಿ!</div>
     </div>
 
-    <!-- Bottom Bar: Text Fallback + Record ASR + Voice Hints -->
+    <!-- Bottom Bar: Text Ask + Voice Clip + Hints -->
     <div class="bottom-dock">
       <form id="text-query-form" class="query-bar" onsubmit="handleTextQuery(event)">
         <input
           id="text-query-input"
           type="text"
-          placeholder="ಕನ್ನಡದಲ್ಲಿ ಕೇಳಿ (ಉದಾ: ಮೈಸೂರು ರೇಷ್ಮೆ ಸೀರೆ ಬೆಲೆ ಎಷ್ಟು?)..."
+          placeholder="ಕನ್ನಡ / English ನಲ್ಲಿ ಕೇಳಿ..."
           autocomplete="off"
         />
         <button type="submit" id="send-btn" class="send-btn">ಕೇಳಿ</button>
         <button type="button" id="whisper-rec-btn" class="rec-btn" onclick="toggleWhisperClip()">
-          🎙 ಧ್ವನಿ ಕ್ಲಿಪ್
+          🎙 Voice Clip
         </button>
       </form>
       <div class="voice-hints" id="voice-hints">
-        <span>🗣 <b>"Jarvis / Lisa / ವೋಕ್ಸ್"</b></span> ·
-        <span>👗 <b>"ಈ ಸೀರೆ ಟ್ರೈ ಮಾಡಿ"</b></span> ·
-        <span>🏷 <b>"ಇದು ಯಾವ ಸೀರೆ"</b></span> ·
-        <span>✨ <b>"ಬ್ಲೌಸ್ ಸಲಹೆ"</b></span> ·
-        <span>🗑 <b>"ಮುಗಿಸಿ"</b></span>
+        <span>🗣 <b>"Jarvis / Lisa / Vox"</b></span> ·
+        <span>📰 <b>"News / Headlines"</b></span> ·
+        <span>🌤 <b>"Weather"</b></span> ·
+        <span>👗 <b>"Try on"</b></span> ·
+        <span>👔 <b>"How do I look"</b></span> ·
+        <span>🗑 <b>"Erase"</b></span>
       </div>
     </div>
 
@@ -144,16 +146,16 @@
     <div id="consent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
       <div class="modal-card">
         <div class="modal-icon">🔒</div>
-        <h3 id="consent-title">ಕ್ಯಾಮೆರಾ ಅನುಮತಿ</h3>
+        <h3 id="consent-title">Camera Consent</h3>
         <p id="consent-text">
-          ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಗಾಗಿ ನಿಮ್ಮ ಫೋಟೋವನ್ನು ತಾತ್ಕಾಲಿಕವಾಗಿ ಸ್ಕ್ಯಾನ್ ಮಾಡಲೇ?
+          May I capture a temporary mirror photo to protect your face and generate the full virtual try-on?
         </p>
         <p class="consent-sub" id="consent-sub">
-          ನಿಮ್ಮ ಚಿತ್ರವನ್ನು ಮೆಮೊರಿಯಲ್ಲಿ ಮಾತ್ರ ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲಾಗುತ್ತದೆ ಮತ್ತು ಸೆಷನ್ ಮುಗಿದ ತಕ್ಷಣ ಅಳಿಸಲಾಗುತ್ತದೆ.
+          Your face is preserved and the image stays in memory only — erased immediately after the session.
         </p>
         <div class="modal-actions">
-          <button class="action-btn gold" id="consent-allow-btn" onclick="grantConsentAndContinue()">✓ ಹೌದು, ಅನುಮತಿ ಇದೆ</button>
-          <button class="action-btn danger" id="consent-deny-btn" onclick="denyConsent()">✕ ಬೇಡ</button>
+          <button class="action-btn gold" id="consent-allow-btn" onclick="grantConsentAndContinue()">✓ Allow Camera</button>
+          <button class="action-btn danger" id="consent-deny-btn" onclick="denyConsent()">✕ Cancel</button>
         </div>
       </div>
     </div>

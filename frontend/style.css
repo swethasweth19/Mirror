@@ -6,13 +6,13 @@
 
 :root {
   --bg: #000000;
-  --panel: rgba(8, 12, 18, 0.56);
-  --border: rgba(212, 175, 55, 0.38);
+  --panel: rgba(8, 12, 18, 0.52);
+  --border: rgba(212, 175, 55, 0.36);
   --gold: #e5be53;
   --cyan: #4de8e0;
   --pink: #ff77b7;
   --text: #f5f5f7;
-  --muted: #c2cad6;
+  --muted: #cfd6e2;
 }
 
 body {
@@ -32,7 +32,7 @@ body {
   display: none;
 }
 
-/* Full-bleed live camera reflection directly behind transparent mirror HUD */
+/* Full-bleed live camera feed behind transparent HUD */
 #video {
   position: fixed;
   top: 0;
@@ -69,7 +69,7 @@ body {
 .top-left {
   top: 18px;
   left: 24px;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
 }
 
 .brand-tag {
@@ -81,7 +81,7 @@ body {
 }
 
 #clock {
-  font-size: 58px;
+  font-size: 62px;
   font-weight: 200;
   line-height: 1;
   letter-spacing: 3px;
@@ -118,13 +118,12 @@ body {
 
 .privacy-pill {
   font-size: 11px;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.5px;
   padding: 5px 11px;
   border-radius: 999px;
   background: rgba(14, 46, 32, 0.72);
-  border: 1px solid rgba(77, 232, 160, 0.48);
+  border: 1px solid rgba(77, 232, 160, 0.45);
   color: #a6f7d2;
-  text-align: center;
 }
 
 .persona-bar {
@@ -146,7 +145,7 @@ body {
   border-radius: 999px;
   cursor: pointer;
   font-weight: 600;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .persona-btn.active[data-persona="jarvis"] {
@@ -179,7 +178,6 @@ body {
   padding: 4px 9px;
   border-radius: 999px;
   cursor: pointer;
-  transition: all 0.15s ease;
 }
 
 .lang-btn:hover {
@@ -198,34 +196,34 @@ body {
   cursor: pointer;
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(8, 12, 18, 0.58);
+  background: rgba(8, 12, 18, 0.56);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(6px);
 }
 
 #wake-status {
   font-size: 13px;
-  letter-spacing: 0.7px;
-  color: rgba(255, 255, 255, 0.92);
+  letter-spacing: 0.6px;
+  color: #fff;
 }
 
 #transcript {
-  margin-top: 3px;
+  margin-top: 2px;
   font-size: 13px;
   color: #ffe875;
   font-style: italic;
 }
 
 #loading {
-  margin-top: 3px;
+  margin-top: 2px;
   font-size: 12px;
   color: var(--cyan);
 }
 
 .pulse-ring {
   display: none;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   border: 2px solid var(--cyan);
   margin: 4px auto 0;
@@ -237,15 +235,38 @@ body {
   100% { transform: scale(1.45); opacity: 0; }
 }
 
-/* ========== TOP RIGHT ========== */
+/* ========== TOP RIGHT (Weather + Try-On Upload) ========== */
 .top-right {
   top: 18px;
   right: 24px;
-  width: 325px;
+  width: 315px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+}
+
+.weather-box {
+  text-align: right;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+}
+
+#weather {
+  font-size: 38px;
+  font-weight: 300;
+  line-height: 1.05;
+}
+
+#weather-desc {
+  font-size: 13px;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+
+#weather-city {
+  font-size: 12px;
+  color: var(--gold);
+  letter-spacing: 1px;
 }
 
 .pose-row {
@@ -255,8 +276,8 @@ body {
 }
 
 .pose-badge {
-  font-size: 12px;
-  padding: 5px 11px;
+  font-size: 11px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: var(--panel);
   border: 1px solid rgba(77, 232, 224, 0.35);
@@ -269,7 +290,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: var(--panel);
   color: #fff;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
@@ -281,61 +302,36 @@ body {
   color: var(--gold);
 }
 
-.saree-card {
+.tryon-upload-box {
   width: 100%;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 11px 14px;
+  border-radius: 12px;
+  padding: 9px 11px;
   backdrop-filter: blur(8px);
   text-align: right;
 }
 
-.saree-card-label {
-  font-size: 10px;
-  letter-spacing: 1.4px;
+.upload-box-header {
+  font-size: 11px;
+  font-weight: 700;
   color: var(--gold);
-  margin-bottom: 3px;
-}
-
-#active-saree-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: #fff;
-}
-
-#active-saree-sub {
-  font-size: 12px;
-  color: var(--gold);
-  margin-top: 2px;
-}
-
-.active-saree-top {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.active-saree-text {
-  flex: 1;
-}
-
-.garment-thumb {
-  width: 52px;
-  height: 64px;
-  object-fit: cover;
-  border-radius: 8px;
-  border: 1px solid var(--gold);
-  background: #0d131d;
+  margin-bottom: 6px;
 }
 
 .upload-row {
-  margin-top: 8px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.garment-thumb {
+  width: 38px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--gold);
 }
 
 .upload-pill {
@@ -350,10 +346,6 @@ body {
   cursor: pointer;
 }
 
-.upload-pill:hover {
-  background: rgba(77, 232, 224, 0.28);
-}
-
 .garment-cat-select {
   background: rgba(12, 16, 24, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.25);
@@ -363,11 +355,10 @@ body {
   padding: 4px 6px;
 }
 
-.saree-story {
+.uploaded-name {
+  margin-top: 4px;
   font-size: 11px;
   color: var(--muted);
-  margin-top: 4px;
-  line-height: 1.35;
 }
 
 .quick-actions {
@@ -385,13 +376,6 @@ body {
   border-radius: 10px;
   font-size: 12px;
   cursor: pointer;
-  text-decoration: none;
-  transition: transform 0.12s ease, border-color 0.15s ease;
-}
-
-.action-btn:hover {
-  transform: translateY(-1px);
-  border-color: var(--cyan);
 }
 
 .action-btn.gold {
@@ -406,14 +390,10 @@ body {
   color: #ffb3b3;
 }
 
-.action-btn.subtle {
-  color: var(--cyan);
-}
-
 /* ========== TRY-ON PREVIEW STAGE ========== */
 .tryon-stage {
   position: absolute;
-  top: 122px;
+  top: 120px;
   left: 50%;
   transform: translateX(-50%);
   width: min(440px, 40vw);
@@ -425,11 +405,6 @@ body {
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.85);
 }
 
-.tryon-header-btns {
-  display: flex;
-  gap: 6px;
-}
-
 .tryon-header {
   display: flex;
   justify-content: space-between;
@@ -438,6 +413,11 @@ body {
   font-size: 12px;
   color: var(--gold);
   font-weight: 700;
+}
+
+.tryon-header-btns {
+  display: flex;
+  gap: 6px;
 }
 
 .ghost-btn {
@@ -452,7 +432,7 @@ body {
 
 #tryon-result-img {
   width: 100%;
-  max-height: 56vh;
+  max-height: 55vh;
   object-fit: contain;
   border-radius: 10px;
   background: #000;
@@ -465,76 +445,53 @@ body {
   line-height: 1.4;
 }
 
-/* ========== BOTTOM PANELS ========== */
+/* ========== BOTTOM LEFT (TOP HEADLINES) & BOTTOM RIGHT (AI) ========== */
 .bottom-left {
-  bottom: 82px;
+  bottom: 80px;
   left: 24px;
-  width: min(460px, 44vw);
+  width: min(420px, 42vw);
   background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
-  padding: 12px;
+  padding: 12px 14px;
   backdrop-filter: blur(8px);
+}
+
+.headlines-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
 }
 
 .panel-title {
   font-size: 11px;
-  letter-spacing: 1.1px;
+  letter-spacing: 1.2px;
   color: var(--cyan);
-  margin-bottom: 8px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
-.catalogue-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+.mini-refresh-btn {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: var(--cyan);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.news-list {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #e6ebf2;
+  white-space: pre-line;
   max-height: 132px;
   overflow-y: auto;
 }
 
-.cat-chip {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  cursor: pointer;
-  text-align: left;
-  color: #fff;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.cat-chip.selected {
-  border-color: var(--gold);
-  background: rgba(212, 175, 55, 0.18);
-}
-
-.swatch-dot {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  margin-right: 5px;
-  vertical-align: middle;
-}
-
-.cat-name {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.cat-price {
-  font-size: 11px;
-  color: var(--gold);
-}
-
 .bottom-right {
-  bottom: 82px;
+  bottom: 80px;
   right: 24px;
   width: min(420px, 42vw);
   background: var(--panel);
@@ -546,6 +503,7 @@ body {
 }
 
 #ai-response {
+  margin-top: 6px;
   font-size: 15px;
   line-height: 1.5;
   color: #f3f4f6;

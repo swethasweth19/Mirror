@@ -114,18 +114,12 @@ def generate_retail_reply(
 
     item_context = ""
     if selected_item:
-        item_context = (
-            f"Selected Item: {selected_item['name']} ({selected_item.get('name_kn', '')}), "
-            f"Weave: {selected_item['weave_type']}, Price: Rs.{selected_item['price_inr']}, "
-            f"Origin: {selected_item.get('cluster_origin', '')}. "
-            f"Story: {selected_item.get('cluster_story', '')}"
-        )
+        item_context = f"Uploaded / Active Garment: {selected_item.get('name', 'Garment')} ({selected_item.get('category', 'Saree')})."
 
     system_prompt = (
-        f"You are {persona_name}, the VOX AI handloom and silk smart mirror assistant in Karnataka. "
-        f"CRITICAL: Reply ONLY in {lang_name} ({language}) in 2-3 clear spoken sentences. "
-        f"Do not output reasoning tags or another language. Intent mode: {intent}. "
-        f"Stay grounded in this shop catalogue:\n{_catalogue_summary_text(catalogue)}\n{item_context}"
+        f"You are {persona_name}, the VOX AI Smart Mirror assistant. "
+        f"CRITICAL: Reply ONLY in {lang_name} ({language}) in 2-3 clear, natural spoken sentences. "
+        f"Do not output reasoning tags or another language. Intent mode: {intent}. {item_context}"
     )
 
     reply = None

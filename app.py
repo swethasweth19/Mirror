@@ -15,6 +15,7 @@ import csv
 import io
 import os
 import time
+import xml.etree.ElementTree as ET
 import requests
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request, send_from_directory
@@ -176,6 +177,7 @@ def api_orchestrate():
     garment_image_base64 = body.get("garment_image_base64")
     garment_category = (body.get("garment_category") or "Saree").strip()
     garment_name = (body.get("garment_name") or "").strip()
+    body_landmarks = body.get("body_landmarks")
 
     detected_lang = current_lang if strict_lang and not any("\u0900" <= c <= "\u0D7F" for c in query) else detect_language(query, current_lang=current_lang)
     intent_info = classify_intent(query, intent_hint=intent_hint, has_image=bool(image_base64))
@@ -251,6 +253,7 @@ def api_orchestrate():
                 selected_item,
                 garment_image_base64=garment_image_base64,
                 garment_category=garment_category,
+                body_landmarks=body_landmarks,
             )
             preview_image_base64 = vton_out["preview_image_base64"]
             vton_provider = vton_out["provider"]
@@ -311,6 +314,7 @@ def api_tryon():
     garment_image_base64 = body.get("garment_image_base64")
     garment_category = (body.get("garment_category") or "Saree").strip()
     garment_name = (body.get("garment_name") or "").strip()
+    body_landmarks = body.get("body_landmarks")
     has_consent = bool(body.get("has_consent", False))
     catalogue_id = body.get("catalogue_id") or (body.get("catalogue_item") or {}).get("id")
     query = body.get("query", "")
@@ -337,11 +341,13 @@ def api_tryon():
     if not item:
         return jsonify({"error": "No catalogue item available."}), 404
 
+    body_landmarks = body.get("body_landmarks")
     result = run_virtual_tryon(
         image_base64,
         item,
         garment_image_base64=garment_image_base64,
         garment_category=garment_category,
+        body_landmarks=body_landmarks,
     )
     image_base64 = None
     garment_image_base64 = None
@@ -459,6 +465,62 @@ def api_session_erase():
             "message": "Session state cleared; zero customer images stored.",
         }
     )
+
+
+@app.route("/api/news", methods=["GET"])
+def api_news():
+    """Fetch live top headlines from Google News RSS (zero external proxy failure)."""
+    lang = (request.args.get("lang") or "en-IN").split("-")[0].lower()
+    hl = lang if lang in ("en", "kn", "hi", "ta", "te", "ml", "mr", "bn") else "en"
+    rss_url = f"https://news.google.com/rss?hl={hl}-IN&gl=IN&ceid=IN:{hl}"
+    backup = [
+        "1. India advances regional AI and digital retail infrastructure",
+        "2. Bengaluru technology hubs expand multilingual voice initiatives",
+        "3. Karnataka handloom & silk clusters adopt digital tools",
+        "4. Weather stays pleasant across Bengaluru today",
+    ]
+    try:
+        r = requests.get(
+            rss_url,
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=5,
+        )
+        if r.ok:
+            root = ET.fromstring(r.content)
+            items = []
+            for idx, item_el in enumerate(root.findall(".//item")[:4], start=1):
+                title = (item_el.findtext("title") or "").strip()
+                if " - " in title:
+                    title = title.rsplit(" - ", 1)[0].strip()
+                if len(title) > 68:
+                    title = title[:65] + "..."
+                if title:
+                    items.append(f"{idx}. {title}")
+            if items:
+                return jsonify({"headlines": items})
+    except Exception:
+        pass
+    return jsonify({"headlines": backup})
+
+
+@app.route("/api/weather", methods=["GET"])
+def api_weather():
+    """Fetch live weather for smart mirror HUD via wttr.in."""
+    city = (request.args.get("city") or "Bangalore").strip()
+    try:
+        r = requests.get(
+            f"https://wttr.in/{requests.utils.quote(city)}?format=j1",
+            headers={"User-Agent": "curl/8.0"},
+            timeout=5,
+        )
+        if r.ok:
+            cur = (r.json().get("current_condition") or [{}])[0]
+            temp_c = cur.get("temp_C", "--")
+            desc = ((cur.get("weatherDesc") or [{}])[0]).get("value", "Clear")
+            return jsonify({"temp_c": temp_c, "desc": desc, "city": city.upper()})
+    except Exception:
+        pass
+    return jsonify({"temp_c": "26", "desc": "Pleasant", "city": city.upper()})
 
 
 @app.route("/api/analytics", methods=["GET"])

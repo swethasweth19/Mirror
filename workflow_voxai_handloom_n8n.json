@@ -1,0 +1,234 @@
+{
+  "name": "VOX AI - Kannada Handloom Smart Mirror Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vox-handloom-agent",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "vox-webhook-trigger",
+      "name": "VOX AI Handloom Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 320],
+      "webhookId": "vox-handloom-agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst query = (body.query || '').trim();\nlet language = body.language || 'kn-IN';\nconst hasConsent = Boolean(body.has_consent);\nconst imageBase64 = hasConsent ? (body.image_base64 || null) : null;\nconst catalogueItem = body.catalogue_item || null;\nconst catalogueSummary = body.catalogue_summary || [];\n\n// Script-based 8-language detection\nif (/[\\u0C80-\\u0CFF]/.test(query)) language = 'kn-IN';\nelse if (/[\\u0C00-\\u0C7F]/.test(query)) language = 'te-IN';\nelse if (/[\\u0B80-\\u0BFF]/.test(query)) language = 'ta-IN';\nelse if (/[\\u0D00-\\u0D7F]/.test(query)) language = 'ml-IN';\nelse if (/[\\u0980-\\u09FF]/.test(query)) language = 'bn-IN';\nelse if (/[\\u0900-\\u097F]/.test(query)) language = /साडी|दाखवा|किंमत|कशी/.test(query) ? 'mr-IN' : 'hi-IN';\n\nconst q = query.toLowerCase();\nlet intent = (body.intent || '').toUpperCase();\nif (!['VIRTUAL_TRYON', 'STYLING_ADVISOR', 'CATALOGUE_SCAN', 'SALES_ASSISTANT'].includes(intent)) {\n  if (/try|wear|drape|ಟ್ರೈ|ಹಾಕಿ|ತೊಟ್ಟು|ट्राई|पहन|ట్రై|ட்ரை|ട്രൈ|ट्राय|ট্রাই/.test(q)) intent = 'VIRTUAL_TRYON';\n  else if (/style|blouse|jewel|wedding|advice|ಬ್ಲೌಸ್|ಆಭರಣ|ಸಲಹೆ|ब्लाउज|सलाह/.test(q)) intent = 'STYLING_ADVISOR';\n  else if (/what is this|which saree|scan|weave|cluster|ಇದು ಯಾವುದು|ಯಾವ ಸೀರೆ|स्‍कैन|यह क्या है/.test(q)) intent = 'CATALOGUE_SCAN';\n  else intent = 'SALES_ASSISTANT';\n}\n\nreturn [{ json: { query, language, intent, has_consent: hasConsent, image_base64: imageBase64, catalogue_item: catalogueItem, catalogue_summary: catalogueSummary } }];"
+      },
+      "id": "vox-lang-intent-node",
+      "name": "Language ID (8 Langs) + Intent Classifier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 320]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.intent }}", "rightValue": "VIRTUAL_TRYON", "operator": { "type": "string", "operation": "equals" } }]
+              },
+              "outputKey": "VIRTUAL_TRYON"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.intent }}", "rightValue": "STYLING_ADVISOR", "operator": { "type": "string", "operation": "equals" } }]
+              },
+              "outputKey": "STYLING_ADVISOR"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.intent }}", "rightValue": "CATALOGUE_SCAN", "operator": { "type": "string", "operation": "equals" } }]
+              },
+              "outputKey": "CATALOGUE_SCAN"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "vox-switch-router",
+      "name": "VOX AI Switch Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [560, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5000/api/n8n/vton",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, language: $json.language, has_consent: $json.has_consent, image_base64: $json.image_base64, catalogue_item: $json.catalogue_item }) }}",
+        "options": {}
+      },
+      "id": "vox-tryon-worker",
+      "name": "Virtual Try-On (VTON / FLUX Worker)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json;\nconst item = ctx.catalogue_item || {};\nconst messages = [\n  {\n    role: 'system',\n    content: 'You are VOX AI Styling Advisor for a Karnataka handloom silk shop. Reply in language code ' + ctx.language + ' in 2 concise sentences with blouse, jewelry, and saree draping advice. Selected saree: ' + JSON.stringify(item)\n  },\n  {\n    role: 'user',\n    content: ctx.query || 'Suggest styling and blouse pairing for this saree.'\n  }\n];\nreturn [{ json: { messages, intent: ctx.intent, language: ctx.language, catalogue_item: item } }];"
+      },
+      "id": "vox-styling-prep",
+      "name": "Prepare Styling Advisor Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 250]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "Bearer YOUR_GROQ_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama-3.3-70b-versatile', messages: $json.messages, max_tokens: 180, temperature: 0.5 }) }}",
+        "options": {}
+      },
+      "id": "vox-styling-llm",
+      "name": "Styling Advisor (Groq VLM/LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 250]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "s1", "name": "reply", "value": "={{ $json.choices ? $json.choices[0].message.content : 'Pair this handloom weave with a rich contrast zari blouse and traditional gold jewelry.' }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vox-format-styling",
+      "name": "Format Styling Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1380, 250]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5000/api/n8n/catalogue-lookup",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, language: $json.language, catalogue_id: $json.catalogue_item ? $json.catalogue_item.id : null }) }}",
+        "options": {}
+      },
+      "id": "vox-catalogue-scan",
+      "name": "Catalogue Scan Lookup (SQLite)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 420]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json;\nconst messages = [\n  {\n    role: 'system',\n    content: 'You are VOX AI Sales Assistant for a Karnataka handloom MSME shop. Always reply in language code ' + ctx.language + ' in 2 concise spoken sentences. Ground answers in this catalogue: ' + JSON.stringify(ctx.catalogue_summary || [])\n  },\n  {\n    role: 'user',\n    content: ctx.query || 'Tell me about your handloom silk sarees.'\n  }\n];\nreturn [{ json: { messages, intent: ctx.intent, language: ctx.language, catalogue_item: ctx.catalogue_item } }];"
+      },
+      "id": "vox-sales-prep",
+      "name": "Prepare Sales Assistant Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 590]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "Bearer YOUR_GROQ_API_KEY" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama-3.3-70b-versatile', messages: $json.messages, max_tokens: 180, temperature: 0.5 }) }}",
+        "options": {}
+      },
+      "id": "vox-sales-llm",
+      "name": "Sales Assistant (Groq Multilingual LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 590]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "sa1", "name": "reply", "value": "={{ $json.choices ? $json.choices[0].message.content : 'We have Mysore Silk, Ilkal, and Molakalmuru sarees ready for virtual try-on.' }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "vox-format-sales",
+      "name": "Format Sales Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1380, 590]
+    },
+    {
+      "parameters": { "options": {} },
+      "id": "vox-respond-node",
+      "name": "Respond to VOX AI Mirror",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1640, 320]
+    }
+  ],
+  "connections": {
+    "VOX AI Handloom Webhook": {
+      "main": [[{ "node": "Language ID (8 Langs) + Intent Classifier", "type": "main", "index": 0 }]]
+    },
+    "Language ID (8 Langs) + Intent Classifier": {
+      "main": [[{ "node": "VOX AI Switch Router", "type": "main", "index": 0 }]]
+    },
+    "VOX AI Switch Router": {
+      "main": [
+        [{ "node": "Virtual Try-On (VTON / FLUX Worker)", "type": "main", "index": 0 }],
+        [{ "node": "Prepare Styling Advisor Prompt", "type": "main", "index": 0 }],
+        [{ "node": "Catalogue Scan Lookup (SQLite)", "type": "main", "index": 0 }],
+        [{ "node": "Prepare Sales Assistant Prompt", "type": "main", "index": 0 }]
+      ]
+    },
+    "Virtual Try-On (VTON / FLUX Worker)": {
+      "main": [[{ "node": "Respond to VOX AI Mirror", "type": "main", "index": 0 }]]
+    },
+    "Prepare Styling Advisor Prompt": {
+      "main": [[{ "node": "Styling Advisor (Groq VLM/LLM)", "type": "main", "index": 0 }]]
+    },
+    "Styling Advisor (Groq VLM/LLM)": {
+      "main": [[{ "node": "Format Styling Response", "type": "main", "index": 0 }]]
+    },
+    "Format Styling Response": {
+      "main": [[{ "node": "Respond to VOX AI Mirror", "type": "main", "index": 0 }]]
+    },
+    "Catalogue Scan Lookup (SQLite)": {
+      "main": [[{ "node": "Respond to VOX AI Mirror", "type": "main", "index": 0 }]]
+    },
+    "Prepare Sales Assistant Prompt": {
+      "main": [[{ "node": "Sales Assistant (Groq Multilingual LLM)", "type": "main", "index": 0 }]]
+    },
+    "Sales Assistant (Groq Multilingual LLM)": {
+      "main": [[{ "node": "Format Sales Response", "type": "main", "index": 0 }]]
+    },
+    "Format Sales Response": {
+      "main": [[{ "node": "Respond to VOX AI Mirror", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": true
+}

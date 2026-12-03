@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="kn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VOX AI — ಕನ್ನಡ ಸ್ಮಾರ್ಟ್ ಮಿರರ್ | Handloom Virtual Try-On</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="mirror" id="main-mirror">
+    <!-- Live Mirrored Camera Stream (never saved to disk) -->
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="captureCanvas" class="hidden-canvas"></canvas>
+
+    <!-- Virtual Try-On Result Overlay -->
+    <div id="tryon-stage" class="tryon-stage hidden">
+      <div class="tryon-header">
+        <span id="tryon-badge">✨ VIRTUAL SAREE TRY-ON PREVIEW</span>
+        <button id="close-tryon-btn" class="ghost-btn" onclick="clearTryOnPreview()">✕ Close Preview</button>
+      </div>
+      <img id="tryon-result-img" alt="Virtual saree try-on preview" />
+      <div id="tryon-meta" class="tryon-meta"></div>
+    </div>
+
+    <!-- Top-Left: Clock, Date & Cluster Identity -->
+    <div class="widget top-left">
+      <div class="brand-tag">VOX AI • KARNATAKA HANDLOOM &amp; SILK</div>
+      <div id="clock">00:00</div>
+      <div id="date">Loading...</div>
+    </div>
+
+    <!-- Top-Center: 8-Language Switcher & Privacy Status -->
+    <div class="top-center">
+      <div class="privacy-pill" id="privacy-pill">
+        🔒 IN-MEMORY ONLY • AUTO-ERASE AFTER SESSION
+      </div>
+      <div class="lang-bar" id="lang-bar" role="group" aria-label="Language selector">
+        <button class="lang-btn active" data-lang="kn-IN">ಕನ್ನಡ</button>
+        <button class="lang-btn" data-lang="te-IN">తెలుగు</button>
+        <button class="lang-btn" data-lang="hi-IN">हिन्दी</button>
+        <button class="lang-btn" data-lang="ta-IN">தமிழ்</button>
+        <button class="lang-btn" data-lang="ml-IN">മലയാളം</button>
+        <button class="lang-btn" data-lang="mr-IN">मराठी</button>
+        <button class="lang-btn" data-lang="bn-IN">বাংলা</button>
+        <button class="lang-btn" data-lang="en-IN">English</button>
+      </div>
+    </div>
+
+    <!-- Top-Right: Pose/Presence + Active Saree + Portal Link -->
+    <div class="widget top-right">
+      <div id="pose-status" class="pose-badge">👁 Detecting shopper...</div>
+      <div id="active-saree-card" class="saree-card">
+        <div class="saree-card-label">SELECTED GARMENT</div>
+        <div id="active-saree-name">Loading catalogue...</div>
+        <div id="active-saree-sub"></div>
+      </div>
+      <div class="quick-actions">
+        <button class="action-btn gold" onclick="triggerTryOnFlow()">👗 Try On (ಟ್ರೈ-ಆನ್)</button>
+        <button class="action-btn" onclick="triggerCatalogueScan()">🏷 Scan / Story</button>
+        <button class="action-btn" onclick="triggerStylingAdvice()">✨ Style Advice</button>
+        <button class="action-btn danger" onclick="endSessionAndErase()">🗑 Erase Session</button>
+        <a class="action-btn subtle" href="/portal" target="_blank">📊 Retailer Portal</a>
+      </div>
+    </div>
+
+    <!-- Center: Wake Status, Pulse Ring & Captions -->
+    <div class="widget center" id="voice-hub" onclick="toggleManualMic()">
+      <div id="wake-status">🎤 "ವೋಕ್ಸ್" ಎಂದು ಹೇಳಿ • SAY "VOX"</div>
+      <div class="pulse-ring" id="pulseRing"></div>
+      <div id="transcript"></div>
+      <div id="loading" class="hidden">⏳ ಪ್ರಕ್ರಿಯೆ ನಡೆಯುತ್ತಿದೆ... Processing...</div>
+    </div>
+
+    <!-- Bottom-Left: Live SQLite Catalogue Strip -->
+    <div class="widget bottom-left">
+      <div class="panel-title">🧵 SHOP CATALOGUE (TAP OR SPEAK)</div>
+      <div id="catalogue-strip" class="catalogue-strip"></div>
+    </div>
+
+    <!-- Bottom-Right: AI Assistant Spoken Captions -->
+    <div class="widget bottom-right">
+      <div id="ai-status" class="panel-title">🤖 VOX AI — KANNADA-FIRST ASSISTANT</div>
+      <div id="ai-response">ನಮಸ್ಕಾರ! ಸೀರೆ ತೋರಿಸಲು ಅಥವಾ ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಗಾಗಿ ಮಾತನಾಡಿ.</div>
+    </div>
+
+    <!-- Bottom Bar: Text Fallback + Record ASR + Voice Hints -->
+    <div class="bottom-dock">
+      <form id="text-query-form" class="query-bar" onsubmit="handleTextQuery(event)">
+        <input
+          id="text-query-input"
+          type="text"
+          placeholder="ಕನ್ನಡ / English / code-mixed ನಲ್ಲಿ ಕೇಳಿ (ಉದಾ: ನನಗೆ ಮೈಸೂರು ರೇಷ್ಮೆ ಸೀರೆ ಟ್ರೈ ಮಾಡಬೇಕು)..."
+          autocomplete="off"
+        />
+        <button type="submit" class="send-btn">Ask VOX</button>
+        <button type="button" id="whisper-rec-btn" class="rec-btn" onclick="toggleWhisperClip()">
+          🎙 Shop-Floor Clip
+        </button>
+      </form>
+      <div class="voice-hints">
+        <span>🗣 <b>"ವೋಕ್ಸ್ / Vox"</b> Wake</span> ·
+        <span>👗 <b>"ಈ ಸೀರೆ ಟ್ರೈ ಮಾಡಿ / Try saree"</b> Try-On</span> ·
+        <span>🏷 <b>"ಇದು ಯಾವ ಸೀರೆ / What is this"</b> Scan</span> ·
+        <span>✨ <b>"ಬ್ಲೌಸ್ ಸಲಹೆ / Style advice"</b> Advisor</span> ·
+        <span>🗑 <b>"ಮುಗಿಸಿ / Erase"</b> Clear Photo</span>
+      </div>
+    </div>
+
+    <!-- Explicit Privacy Consent Modal -->
+    <div id="consent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-icon">🔒</div>
+        <h3>Camera Consent • ಕ್ಯಾಮೆರಾ ಅನುಮತಿ</h3>
+        <p id="consent-text">
+          ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಗಾಗಿ ನಿಮ್ಮ ಫೋಟೋವನ್ನು ತಾತ್ಕಾಲಿಕವಾಗಿ ಸ್ಕ್ಯಾನ್ ಮಾಡಲೇ?
+          ನಿಮ್ಮ ಚಿತ್ರವನ್ನು ಮೆಮೊರಿಯಲ್ಲಿ ಮಾತ್ರ ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲಾಗುತ್ತದೆ ಮತ್ತು ಸೆಷನ್ ಮುಗಿದ ತಕ್ಷಣ ಅಳಿಸಲಾಗುತ್ತದೆ.
+        </p>
+        <p class="consent-sub">
+          Your photo is processed in RAM only, never saved to disk, and erased immediately when you end the session.
+        </p>
+        <div class="modal-actions">
+          <button class="action-btn gold" onclick="grantConsentAndContinue()">✓ ಹೌದು, ಅನುಮತಿ ಇದೆ (Allow)</button>
+          <button class="action-btn danger" onclick="denyConsent()">✕ ಬೇಡ (Cancel)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VOX AI — Retailer Portal &amp; Analytics Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #131a26;
+      --border: rgba(212, 175, 55, 0.28);
+      --gold: #e5be53;
+      --cyan: #4de8e0;
+      --text: #f3f4f6;
+      --muted: #9aa5b5;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', 'Noto Sans Kannada', Arial, sans-serif;
+      padding: 24px;
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    h1 { font-size: 22px; color: var(--gold); }
+    .sub { font-size: 13px; color: var(--muted); }
+    .header-actions { display: flex; gap: 10px; }
+    .btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: #1b2434;
+      color: #fff;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn.gold { background: var(--gold); color: #111; border-color: var(--gold); font-weight: 700; }
+    .btn.danger { border-color: rgba(255, 100, 100, 0.4); color: #ff9c9c; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 28px; font-weight: 700; color: var(--gold); margin-top: 4px; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .panel h2 { font-size: 16px; color: var(--cyan); margin-bottom: 12px; }
+    .bar-row { margin-bottom: 10px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .bar-track { height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--gold), var(--cyan)); }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input, textarea, select {
+      width: 100%;
+      background: #0d131d;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: #fff;
+      font-size: 13px;
+    }
+    textarea { min-height: 68px; resize: vertical; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+    th { color: var(--gold); font-weight: 600; }
+    .privacy-note {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #9bf5cb;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>VOX AI • Retailer Portal &amp; Design-Interest Analytics</h1>
+      <div class="sub">ಮಾರಾಟಗಾರರ ಪೋರ್ಟಲ್ — Manage Handloom Catalogue &amp; View Anonymous Try-On Insights (No Customer Photos Stored)</div>
+    </div>
+    <div class="header-actions">
+      <a class="btn" href="/">🪞 Open Mirror UI</a>
+      <a class="btn" href="/api/analytics/csv">⬇ Export CSV</a>
+      <button class="btn gold" onclick="refreshAll()">↻ Refresh</button>
+    </div>
+  </header>
+
+  <section class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Total Interactions</div>
+      <div class="kpi-val" id="kpi-interactions">0</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Virtual Try-Ons</div>
+      <div class="kpi-val" id="kpi-tryons">0</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Active Catalogue Sarees</div>
+      <div class="kpi-val" id="kpi-items">0</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Avg Response Latency</div>
+      <div class="kpi-val" id="kpi-latency">0 ms</div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="panel">
+      <h2>Most-Tried Designs (Anonymous Counts)</h2>
+      <div id="top-designs-chart">No try-on interactions recorded yet.</div>
+      <div class="privacy-note">🔒 Privacy Guarantee: Only catalogue IDs, intents, language codes, and timestamps are stored.</div>
+    </div>
+    <div class="panel">
+      <h2>Language Usage &amp; Intent Breakdown</h2>
+      <div id="language-chart">No language metrics yet.</div>
+      <div id="intent-chart" style="margin-top: 14px;"></div>
+    </div>
+  </section>
+
+  <section class="panel" style="margin-bottom: 24px;">
+    <h2>Add / Update Catalogue Saree or Garment (ಕ್ಯಾಟಲಾಗ್ ಸೇರಿಸಿ)</h2>
+    <form id="catalogue-form" onsubmit="saveCatalogueItem(event)">
+      <div class="form-grid">
+        <div>
+          <label>SKU / ID (optional)</label>
+          <input id="f-id" placeholder="e.g. SAREE-ILK-010" />
+        </div>
+        <div>
+          <label>Name (English) *</label>
+          <input id="f-name" required placeholder="e.g. Ilkal Silk Maroon Kasuti" />
+        </div>
+        <div>
+          <label>Name (Kannada)</label>
+          <input id="f-name-kn" placeholder="ಉದಾ: ಇಳಕಲ್ ರೇಷ್ಮೆ ಕಸೂತಿ ಸೀರೆ" />
+        </div>
+        <div>
+          <label>Weave Type *</label>
+          <input id="f-weave" required placeholder="e.g. Ilkal Handloom (GI Tagged)" />
+        </div>
+        <div>
+          <label>Category</label>
+          <select id="f-category">
+            <option value="Saree">Saree</option>
+            <option value="Handloom Garment">Handloom Garment</option>
+            <option value="Dupatta">Dupatta</option>
+            <option value="Silk Stole">Silk Stole</option>
+          </select>
+        </div>
+        <div>
+          <label>Color Description</label>
+          <input id="f-color" placeholder="e.g. Crimson & Antique Gold" />
+        </div>
+        <div>
+          <label>Primary Hex Color</label>
+          <input id="f-primary-hex" type="color" value="#9B1B30" />
+        </div>
+        <div>
+          <label>Border / Accent Hex Color</label>
+          <input id="f-accent-hex" type="color" value="#D4AF37" />
+        </div>
+        <div>
+          <label>Price (₹ INR) *</label>
+          <input id="f-price" type="number" min="0" required placeholder="6500" />
+        </div>
+        <div>
+          <label>Weaver Cluster Origin</label>
+          <input id="f-origin" placeholder="e.g. Doddaballapura, Karnataka" />
+        </div>
+      </div>
+      <div style="margin-top: 10px;">
+        <label>Weaver Cluster Story (heritage note read to shoppers)</label>
+        <textarea id="f-story" placeholder="Describe loom craft, GI tag, or weaver co-operative story..."></textarea>
+      </div>
+      <div style="margin-top: 10px;">
+        <label>Saree Drape Prompt (optional — auto-generated for pleats/pallu/border if left blank)</label>
+        <textarea id="f-drape" placeholder="Describe pleats, pallu, zari border, and drape style for VTON..."></textarea>
+      </div>
+      <div style="margin-top: 12px;">
+        <button type="submit" class="btn gold">＋ Save to Shop Catalogue</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Active Shop Catalogue</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Name (EN / KN)</th>
+          <th>Weave</th>
+          <th>Cluster</th>
+          <th>Price (₹)</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="catalogue-table-body"></tbody>
+    </table>
+  </section>
+
+  <script src="portal.js"></script>
+</body>
+</html>

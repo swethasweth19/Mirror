@@ -1,0 +1,41 @@
+text,language,intent,code_mixed
+"ನನಗೆ ಮೈಸೂರು ರೇಷ್ಮೆ ಸೀರೆ ಟ್ರೈ ಮಾಡಿ ತೋರಿಸಿ",kn-IN,VIRTUAL_TRYON,true
+"ಈ ಇಳಕಲ್ ಸೀರೆ ನನ್ನ ಮೇಲೆ ಹೇಗೆ ಕಾಣುತ್ತದೆ?",kn-IN,VIRTUAL_TRYON,false
+"ಮದುವೆಗೆ ಮೊಳಕಾಲ್ಮೂರು ಸೀರೆಗೆ ಯಾವ ಬ್ಲೌಸ್ ಚೆನ್ನಾಗಿರುತ್ತದೆ?",kn-IN,STYLING_ADVISOR,true
+"ಈ ಸೀರೆಗೆ ಯಾವ ಆಭರಣ ಒಪ್ಪುತ್ತದೆ?",kn-IN,STYLING_ADVISOR,false
+"ಇದು ಯಾವ ನೇಯ್ಗೆಯ ಸೀರೆ? ಇದರ ವಿಶೇಷತೆ ಏನು?",kn-IN,CATALOGUE_SCAN,false
+"ಈ ಸೀರೆ ಎಲ್ಲಿಂದ ಬಂದಿದೆ, GI ಟ್ಯಾಗ್ ಇದೆಯಾ?",kn-IN,CATALOGUE_SCAN,true
+"ಈ ಮೈಸೂರು ಸಿಲ್ಕ್ ಸೀರೆ ಬೆಲೆ ಎಷ್ಟು?",kn-IN,SALES_ASSISTANT,true
+"ನಿಮ್ಮ ಅಂಗಡಿಯಲ್ಲಿ ಉಡುಪಿ ಕಾಟನ್ ಸೀರೆಗಳು ಇವೆಯಾ?",kn-IN,SALES_ASSISTANT,true
+"ఈ మైసూర్ సిల్క్ చీర నాపై ట్రై చేసి చూపించండి",te-IN,VIRTUAL_TRYON,true
+"ఈ పట్టు చీరకు ఏ రంగు బ్లౌజ్ బాగుంటుంది?",te-IN,STYLING_ADVISOR,true
+"ఇది ఏ ప్రాంతపు చేనేత చీర?",te-IN,CATALOGUE_SCAN,false
+"ఈ ఇల్కల్ చీర ధర ఎంత?",te-IN,SALES_ASSISTANT,false
+"मुझे यह मैसूर सिल्क साड़ी वर्चुअली पहनाकर दिखाओ",hi-IN,VIRTUAL_TRYON,true
+"शादी के लिए इस साड़ी के साथ कौन सा ब्लाउज मैच करेगा?",hi-IN,STYLING_ADVISOR,true
+"यह साड़ी किस हैंडलूम क्लस्टर की है?",hi-IN,CATALOGUE_SCAN,true
+"इस उडुपी कॉटन साड़ी की कीमत कितनी है?",hi-IN,SALES_ASSISTANT,false
+"இந்த மைசூர் பட்டு சேலையை என் மீது ட்ரை செய்து காட்டுங்கள்",ta-IN,VIRTUAL_TRYON,true
+"இந்த சேலைக்கு எந்த நகை பொருத்தமாக இருக்கும்?",ta-IN,STYLING_ADVISOR,false
+"இது எந்த நெசவு சேலை என்று சொல்லுங்கள்",ta-IN,CATALOGUE_SCAN,false
+"இந்த இல்கல் சேலை விலை எவ்வளவு?",ta-IN,SALES_ASSISTANT,false
+"ഈ മൈസൂർ സിൽക്ക് സാരി എനിക്ക് ട്രൈ ചെയ്തു കാണിക്കൂ",ml-IN,VIRTUAL_TRYON,true
+"വിവാഹത്തിന് ഈ സാരിയോടൊപ്പം ഏത് ബ്ലൗസ് ചേരും?",ml-IN,STYLING_ADVISOR,false
+"ഇത് ഏത് നെയ്ത്ത് സാരിയാണ്?",ml-IN,CATALOGUE_SCAN,false
+"ഈ ഉടുപ്പി കോട്ടൺ സാരിക്ക് എത്ര വിലയുണ്ട്?",ml-IN,SALES_ASSISTANT,false
+"मला ही पैठणी आणि म्हैसूर सिल्क साडी ट्राय करून दाखवा",mr-IN,VIRTUAL_TRYON,true
+"या साडीवर कोणता ब्लाउज आणि दागिने छान दिसतील?",mr-IN,STYLING_ADVISOR,false
+"ही साडी कोणत्या हातमाग क्लस्टरची आहे?",mr-IN,CATALOGUE_SCAN,true
+"या इल्कल साडीची किंमत किती आहे?",mr-IN,SALES_ASSISTANT,false
+"আমাকে এই মহীশূর সিল্ক শাড়িটা ভার্চুয়ালি পরে দেখান",bn-IN,VIRTUAL_TRYON,true
+"বিয়ের অনুষ্ঠানের জন্য এই শাড়ির সাথে কী ব্লাউজ মানাবে?",bn-IN,STYLING_ADVISOR,false
+"এই শাড়িটা কোন তাঁত ক্লাস্টারের তৈরি?",bn-IN,CATALOGUE_SCAN,true
+"এই শাড়িটার দাম কত?",bn-IN,SALES_ASSISTANT,false
+"Try this Mysore Silk crimson saree on me",en-IN,VIRTUAL_TRYON,false
+"What blouse color and temple jewelry suit this Ilkal saree?",en-IN,STYLING_ADVISOR,false
+"What is this saree and where was it woven?",en-IN,CATALOGUE_SCAN,false
+"What is the price of the Molakalmuru blue saree?",en-IN,SALES_ASSISTANT,false
+"Nange ee Mysore silk saree virtual try madbeku",kn-IN,VIRTUAL_TRYON,true
+"Ee saree mele golden blouse chennagirutta?",kn-IN,STYLING_ADVISOR,true
+"What is this weave called, Ilkal or Molakalmuru?",en-IN,CATALOGUE_SCAN,false
+"Do you have cotton sarees under 3500 rupees?",en-IN,SALES_ASSISTANT,false

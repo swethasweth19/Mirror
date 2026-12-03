@@ -1,0 +1,12 @@
+# Heavy ML, Intent Classifier Training, and Edge Hardware Dependencies
+# Install locally on workstation / Raspberry Pi (not needed for Vercel web proxy)
+-r requirements.txt
+torch>=2.2.0
+transformers>=4.40.0
+datasets>=2.18.0
+scikit-learn>=1.4.0
+accelerate>=0.29.0
+mediapipe>=0.10.5
+opencv-python-headless>=4.9.0
+numpy>=1.26.0
+gradio_client>=1.0.0

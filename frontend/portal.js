@@ -95,6 +95,29 @@ async function loadCatalogueTable() {
     .join("");
 }
 
+let portalUploadedImage = "";
+
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "f-photo" && e.target.files && e.target.files[0]) {
+    const file = e.target.files[0];
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 512;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        portalUploadedImage = c.toDataURL("image/jpeg", 0.85);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+});
+
 window.saveCatalogueItem = async function (event) {
   event.preventDefault();
   const payload = {
@@ -110,6 +133,7 @@ window.saveCatalogueItem = async function (event) {
     cluster_origin: document.getElementById("f-origin").value.trim(),
     cluster_story: document.getElementById("f-story").value.trim(),
     drape_prompt: document.getElementById("f-drape").value.trim(),
+    image_url: portalUploadedImage,
   };
 
   const res = await fetch("/api/catalogue", {
@@ -119,6 +143,7 @@ window.saveCatalogueItem = async function (event) {
   });
   if (res.ok) {
     document.getElementById("catalogue-form").reset();
+    portalUploadedImage = "";
     await refreshAll();
   } else {
     const err = await res.json();

@@ -166,18 +166,37 @@ def api_orchestrate():
     body = request.get_json(silent=True) or {}
     query = (body.get("query") or "").strip()
     current_lang = body.get("language") or "kn-IN"
+    strict_lang = bool(body.get("strict_language", False))
+    persona = body.get("persona") or "Jarvis"
     session_id = (body.get("session_id") or "default").strip()
     catalogue_id = body.get("catalogue_id")
     has_consent = bool(body.get("has_consent", False))
     intent_hint = body.get("intent_hint")
     image_base64 = body.get("image_base64")  # Held strictly in RAM for this request only
+    garment_image_base64 = body.get("garment_image_base64")
+    garment_category = (body.get("garment_category") or "Saree").strip()
+    garment_name = (body.get("garment_name") or "").strip()
 
-    detected_lang = detect_language(query, current_lang=current_lang)
+    detected_lang = current_lang if strict_lang and not any("\u0900" <= c <= "\u0D7F" for c in query) else detect_language(query, current_lang=current_lang)
     intent_info = classify_intent(query, intent_hint=intent_hint, has_image=bool(image_base64))
     intent = intent_info["intent"]
 
     catalogue = list_catalogue(active_only=True)
-    selected_item = _resolve_catalogue_item(catalogue_id, query)
+    if garment_image_base64 and (not catalogue_id or catalogue_id == "CUSTOM-UPLOAD"):
+        selected_item = {
+            "id": "CUSTOM-UPLOAD",
+            "name": garment_name or f"Uploaded {garment_category}",
+            "name_kn": garment_name or "ಅಪ್ಲೋಡ್ ಮಾಡಿದ ಉಡುಪು / ಸೀರೆ",
+            "category": garment_category,
+            "weave_type": f"Uploaded {garment_category}",
+            "color": "Custom Upload",
+            "price_inr": 0,
+            "cluster_origin": "Customer / Store Upload",
+            "cluster_story": "Custom garment uploaded directly to VOX AI for virtual try-on.",
+            "drape_prompt": "",
+        }
+    else:
+        selected_item = _resolve_catalogue_item(catalogue_id, query)
 
     # Privacy check: reject camera capture if consent was not confirmed
     if intent == "VIRTUAL_TRYON" and image_base64 and not has_consent:
@@ -204,12 +223,15 @@ def api_orchestrate():
         "session_id": session_id,
         "query": query,
         "language": detected_lang,
+        "persona": persona,
         "intent": intent,
         "intent_confidence": intent_info["confidence"],
         "catalogue_item": selected_item,
         "catalogue_summary": catalogue[:8],
         "has_consent": has_consent,
         "image_base64": image_base64 if has_consent else None,
+        "garment_image_base64": garment_image_base64,
+        "garment_category": garment_category,
     }
     n8n_result = _try_n8n_pipeline(n8n_payload)
 
@@ -224,7 +246,12 @@ def api_orchestrate():
     else:
         pipeline_source = "flask-fallback"
         if intent == "VIRTUAL_TRYON" and image_base64 and has_consent and selected_item:
-            vton_out = run_virtual_tryon(image_base64, selected_item)
+            vton_out = run_virtual_tryon(
+                image_base64,
+                selected_item,
+                garment_image_base64=garment_image_base64,
+                garment_category=garment_category,
+            )
             preview_image_base64 = vton_out["preview_image_base64"]
             vton_provider = vton_out["provider"]
 
@@ -235,11 +262,14 @@ def api_orchestrate():
             catalogue=catalogue,
             selected_item=selected_item,
             image_base64=image_base64 if has_consent else None,
+            persona=persona,
         )
 
-    # Clear customer image reference immediately after processing
+    # Clear customer & uploaded garment buffers immediately after processing
     image_base64 = None
+    garment_image_base64 = None
     body.pop("image_base64", None)
+    body.pop("garment_image_base64", None)
 
     latency_ms = int((time.perf_counter() - t0) * 1000)
     log_anonymous_event(
@@ -278,6 +308,9 @@ def api_tryon():
 
     body = request.get_json(silent=True) or {}
     image_base64 = body.get("image_base64")
+    garment_image_base64 = body.get("garment_image_base64")
+    garment_category = (body.get("garment_category") or "Saree").strip()
+    garment_name = (body.get("garment_name") or "").strip()
     has_consent = bool(body.get("has_consent", False))
     catalogue_id = body.get("catalogue_id") or (body.get("catalogue_item") or {}).get("id")
     query = body.get("query", "")
@@ -288,12 +321,30 @@ def api_tryon():
     if not image_base64:
         return jsonify({"error": "image_base64 is required."}), 400
 
-    item = _resolve_catalogue_item(catalogue_id, query)
+    if garment_image_base64 and (not catalogue_id or catalogue_id == "CUSTOM-UPLOAD"):
+        item = {
+            "id": "CUSTOM-UPLOAD",
+            "name": garment_name or f"Uploaded {garment_category}",
+            "name_kn": garment_name or "ಅಪ್ಲೋಡ್ ಮಾಡಿದ ಉಡುಪು / ಸೀರೆ",
+            "category": garment_category,
+            "weave_type": f"Uploaded {garment_category}",
+            "price_inr": 0,
+            "cluster_origin": "Customer Upload",
+        }
+    else:
+        item = _resolve_catalogue_item(catalogue_id, query)
+
     if not item:
         return jsonify({"error": "No catalogue item available."}), 404
 
-    result = run_virtual_tryon(image_base64, item)
+    result = run_virtual_tryon(
+        image_base64,
+        item,
+        garment_image_base64=garment_image_base64,
+        garment_category=garment_category,
+    )
     image_base64 = None
+    garment_image_base64 = None
 
     if request.path == "/api/tryon":
         log_anonymous_event(

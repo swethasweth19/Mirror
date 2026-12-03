@@ -29,7 +29,13 @@ class VoxAITests(unittest.TestCase):
         self.client = app.test_client()
 
     def test_pages_and_health(self):
-        self.assertEqual(self.client.get("/").status_code, 200)
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        html = home.get_data(as_text=True)
+        self.assertIn('id="video"', html)
+        self.assertIn('id="persona-jarvis-btn"', html)
+        self.assertIn('id="persona-lisa-btn"', html)
+        self.assertIn('id="garment-upload-input"', html)
         self.assertEqual(self.client.get("/portal").status_code, 200)
         res = self.client.get("/api/health")
         self.assertEqual(res.status_code, 200)
@@ -97,6 +103,37 @@ class VoxAITests(unittest.TestCase):
 
         analytics = self.client.get("/api/analytics").get_json()
         self.assertGreaterEqual(analytics["total_tryons"], 1)
+
+    def test_uploaded_garment_tryon_and_lisa_english(self):
+        person_b64 = _make_dummy_jpeg_b64()
+        garm_img = Image.new("RGB", (200, 300), (160, 20, 60))
+        buf = io.BytesIO()
+        garm_img.save(buf, format="JPEG")
+        garment_b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        for category in ("Saree", "Dress"):
+            res = self.client.post(
+                "/api/orchestrate",
+                json={
+                    "session_id": "test-upload-sess",
+                    "query": f"Try this uploaded {category}",
+                    "language": "en-IN",
+                    "strict_language": True,
+                    "persona": "Lisa",
+                    "catalogue_id": "CUSTOM-UPLOAD",
+                    "has_consent": True,
+                    "image_base64": person_b64,
+                    "garment_image_base64": garment_b64,
+                    "garment_category": category,
+                    "garment_name": f"Royal Silk {category}",
+                },
+            )
+            self.assertEqual(res.status_code, 200)
+            data = res.get_json()
+            self.assertEqual(data["intent"], "VIRTUAL_TRYON")
+            self.assertEqual(data["language"], "en-IN")
+            self.assertTrue(data["image_erased"])
+            self.assertTrue((data.get("preview_image_base64") or "").startswith("data:image/jpeg;base64,"))
 
 
 if __name__ == "__main__":

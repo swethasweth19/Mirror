@@ -102,13 +102,15 @@ def generate_retail_reply(
     catalogue: list[dict],
     selected_item: dict | None = None,
     image_base64: str | None = None,
+    persona: str = "Jarvis",
 ) -> str:
     """
-    Generate a concise, shop-grounded response in the customer's language.
+    Generate a concise, shop-grounded response in the customer's language and active persona (Jarvis / Lisa).
     Falls back to accurate local catalogue templates when offline / no API key set.
     """
     lang_info = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["kn-IN"])
     lang_name = lang_info["name"]
+    persona_name = "Lisa" if str(persona).lower().strip() == "lisa" else "Jarvis"
 
     item_context = ""
     if selected_item:
@@ -120,10 +122,10 @@ def generate_retail_reply(
         )
 
     system_prompt = (
-        f"You are VOX AI, a warm, respectful handloom and silk retail smart mirror assistant "
-        f"in Karnataka. ALWAYS reply in {lang_name} ({language}) in 2-3 clear spoken sentences. "
-        f"Do not output reasoning tags. Intent mode: {intent}. Stay grounded in this shop catalogue:\n"
-        f"{_catalogue_summary_text(catalogue)}\n{item_context}"
+        f"You are {persona_name}, the VOX AI handloom and silk smart mirror assistant in Karnataka. "
+        f"CRITICAL: Reply ONLY in {lang_name} ({language}) in 2-3 clear spoken sentences. "
+        f"Do not output reasoning tags or another language. Intent mode: {intent}. "
+        f"Stay grounded in this shop catalogue:\n{_catalogue_summary_text(catalogue)}\n{item_context}"
     )
 
     reply = None

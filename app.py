@@ -20,6 +20,9 @@ from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
 from backend.ai_providers import generate_retail_reply, transcribe_audio_whisper
 from backend.db import (
     delete_catalogue_item,
@@ -33,9 +36,6 @@ from backend.db import (
 )
 from backend.languages import SUPPORTED_LANGUAGES, classify_intent, detect_language
 from backend.vton import run_virtual_tryon
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 

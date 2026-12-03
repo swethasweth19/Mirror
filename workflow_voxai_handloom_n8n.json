@@ -97,7 +97,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'llama-3.3-70b-versatile', messages: $json.messages, max_tokens: 180, temperature: 0.5 }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen/qwen3.8-27b', messages: $json.messages, max_tokens: 220, temperature: 0.5 }) }}",
         "options": {}
       },
       "id": "vox-styling-llm",
@@ -110,7 +110,7 @@
       "parameters": {
         "assignments": {
           "assignments": [
-            { "id": "s1", "name": "reply", "value": "={{ $json.choices ? $json.choices[0].message.content : 'Pair this handloom weave with a rich contrast zari blouse and traditional gold jewelry.' }}", "type": "string" }
+            { "id": "s1", "name": "reply", "value": "={{ ($json.choices && $json.choices[0].message.content ? $json.choices[0].message.content.replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim() : 'Pair this handloom weave with a rich contrast zari blouse and traditional gold jewelry.') }}", "type": "string" }
           ]
         },
         "options": {}
@@ -156,7 +156,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'llama-3.3-70b-versatile', messages: $json.messages, max_tokens: 180, temperature: 0.5 }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen/qwen3.8-27b', messages: $json.messages, max_tokens: 220, temperature: 0.5 }) }}",
         "options": {}
       },
       "id": "vox-sales-llm",
@@ -169,7 +169,7 @@
       "parameters": {
         "assignments": {
           "assignments": [
-            { "id": "sa1", "name": "reply", "value": "={{ $json.choices ? $json.choices[0].message.content : 'We have Mysore Silk, Ilkal, and Molakalmuru sarees ready for virtual try-on.' }}", "type": "string" }
+            { "id": "sa1", "name": "reply", "value": "={{ ($json.choices && $json.choices[0].message.content ? $json.choices[0].message.content.replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim() : 'We have Mysore Silk, Ilkal, and Molakalmuru sarees ready for virtual try-on.') }}", "type": "string" }
           ]
         },
         "options": {}

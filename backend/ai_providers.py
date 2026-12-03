@@ -3,19 +3,29 @@ Multilingual LLM, Vision-Language (Styling Advisor), ASR (Whisper), and TTS Clie
 """
 
 import os
+import re
 import requests
 from backend.languages import SUPPORTED_LANGUAGES
 
 
-TEXT_MODELS = [
-    os.environ.get("GROQ_TEXT_MODEL", "llama-3.3-70b-versatile"),
-    os.environ.get("GROQ_FAST_MODEL", "llama-3.1-8b-instant"),
-]
+def _get_text_models() -> list[str]:
+    primary = os.environ.get("GROQ_TEXT_MODEL", "qwen/qwen3.8-27b")
+    secondary = os.environ.get("GROQ_FAST_MODEL", "openai/gpt-oss-120b")
+    models = [primary, secondary, "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+    return list(dict.fromkeys(m for m in models if m))
 
-VISION_MODELS = [
-    os.environ.get("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview"),
-    "llama-3.2-90b-vision-preview",
-]
+
+def _get_vision_models() -> list[str]:
+    v = os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+    models = [v, "meta-llama/llama-4-scout-17b-16e-instruct"]
+    return list(dict.fromkeys(m for m in models if m))
+
+
+def _clean_llm_output(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 def _catalogue_summary_text(catalogue: list[dict]) -> str:
@@ -29,11 +39,11 @@ def _catalogue_summary_text(catalogue: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _call_groq(messages: list[dict], is_vision: bool = False, max_tokens: int = 180) -> str | None:
+def _call_groq(messages: list[dict], is_vision: bool = False, max_tokens: int = 220) -> str | None:
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
     if not api_key:
         return None
-    pool = VISION_MODELS if is_vision else TEXT_MODELS
+    pool = _get_vision_models() if is_vision else _get_text_models()
     for model in pool:
         try:
             resp = requests.post(
@@ -52,7 +62,10 @@ def _call_groq(messages: list[dict], is_vision: bool = False, max_tokens: int = 
             )
             if resp.ok:
                 data = resp.json()
-                return data["choices"][0]["message"]["content"].strip()
+                msg = data["choices"][0]["message"]
+                text = _clean_llm_output(msg.get("content") or "")
+                if text:
+                    return text
             if resp.status_code in (400, 404, 429):
                 continue
             break
@@ -109,13 +122,14 @@ def generate_retail_reply(
     system_prompt = (
         f"You are VOX AI, a warm, respectful handloom and silk retail smart mirror assistant "
         f"in Karnataka. ALWAYS reply in {lang_name} ({language}) in 2-3 clear spoken sentences. "
-        f"Intent mode: {intent}. Stay grounded in this shop catalogue:\n"
+        f"Do not output reasoning tags. Intent mode: {intent}. Stay grounded in this shop catalogue:\n"
         f"{_catalogue_summary_text(catalogue)}\n{item_context}"
     )
 
+    reply = None
     if intent == "STYLING_ADVISOR" and image_base64:
         clean_b64 = image_base64 if image_base64.startswith("data:") else f"data:image/jpeg;base64,{image_base64}"
-        messages = [
+        vision_messages = [
             {"role": "system", "content": system_prompt},
             {
                 "role": "user",
@@ -128,17 +142,17 @@ def generate_retail_reply(
                 ],
             },
         ]
-        reply = _call_groq(messages, is_vision=True) or _call_gemini_text(system_prompt, query, image_base64)
-        if reply:
-            return reply
-    else:
-        messages = [
+        reply = _call_groq(vision_messages, is_vision=True) or _call_gemini_text(system_prompt, query, image_base64)
+
+    if not reply:
+        text_messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": query or "Help me choose a handloom saree."},
         ]
-        reply = _call_groq(messages, is_vision=False) or _call_gemini_text(system_prompt, query)
-        if reply:
-            return reply
+        reply = _call_groq(text_messages, is_vision=False) or _call_gemini_text(system_prompt, query)
+
+    if reply:
+        return reply
 
     # Offline / zero-key grounded fallback response
     if selected_item:

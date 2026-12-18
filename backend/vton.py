@@ -25,6 +25,8 @@ Architecture & Design:
       - `hf_space`: `yisol/IDM-VTON` Gradio Space (requires `HF_TOKEN` or explicit pref)
 """
 
+from __future__ import annotations
+
 import base64
 import io
 import json

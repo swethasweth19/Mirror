@@ -11,6 +11,8 @@ Implements the three-layer architecture from the KSCST proposal:
     never stored on disk or in analytics.
 """
 
+from __future__ import annotations
+
 import csv
 import io
 import os

@@ -9,6 +9,8 @@ Routes queries into the 4 Layer-3 n8n branches:
   VIRTUAL_TRYON | STYLING_ADVISOR | CATALOGUE_SCAN | SALES_ASSISTANT
 """
 
+from __future__ import annotations
+
 import os
 import re
 import time

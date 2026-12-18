@@ -9,6 +9,8 @@ Stores:
      images, zero audio, and zero PII are ever written to disk.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import sqlite3

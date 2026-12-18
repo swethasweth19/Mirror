@@ -19,7 +19,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst query = (body.query || '').trim();\nlet language = body.language || 'kn-IN';\nconst persona = body.persona || 'Jarvis';\nconst hasConsent = Boolean(body.has_consent);\nconst imageBase64 = hasConsent ? (body.image_base64 || null) : null;\nconst garmentImageBase64 = body.garment_image_base64 || null;\nconst garmentCategory = body.garment_category || 'Saree';\nconst catalogueItem = body.catalogue_item || null;\nconst catalogueSummary = body.catalogue_summary || [];\n\n// Script-based 8-language detection\nif (/[\\u0C80-\\u0CFF]/.test(query)) language = 'kn-IN';\nelse if (/[\\u0C00-\\u0C7F]/.test(query)) language = 'te-IN';\nelse if (/[\\u0B80-\\u0BFF]/.test(query)) language = 'ta-IN';\nelse if (/[\\u0D00-\\u0D7F]/.test(query)) language = 'ml-IN';\nelse if (/[\\u0980-\\u09FF]/.test(query)) language = 'bn-IN';\nelse if (/[\\u0900-\\u097F]/.test(query)) language = /साडी|दाखवा|किंमत|कशी/.test(query) ? 'mr-IN' : 'hi-IN';\n\nconst q = query.toLowerCase();\nlet intent = (body.intent || '').toUpperCase();\nif (!['VIRTUAL_TRYON', 'STYLING_ADVISOR', 'CATALOGUE_SCAN', 'SALES_ASSISTANT'].includes(intent)) {\n  if (/try|wear|drape|ಟ್ರೈ|ಹಾಕಿ|ತೊಟ್ಟು|ट्राई|पहन|ట్రై|ட்ரை|ട്രൈ|ट्राय|ট্রাই/.test(q)) intent = 'VIRTUAL_TRYON';\n  else if (/style|blouse|jewel|wedding|advice|ಬ್ಲೌಸ್|ಆಭರಣ|ಸಲಹೆ|ब्लाउज|सलाह/.test(q)) intent = 'STYLING_ADVISOR';\n  else if (/what is this|which saree|scan|weave|cluster|ಇದು ಯಾವುದು|ಯಾವ ಸೀರೆ|स्‍कैन|यह क्या है/.test(q)) intent = 'CATALOGUE_SCAN';\n  else intent = 'SALES_ASSISTANT';\n}\n\nreturn [{ json: { query, language, persona, intent, has_consent: hasConsent, image_base64: imageBase64, garment_image_base64: garmentImageBase64, garment_category: garmentCategory, catalogue_item: catalogueItem, catalogue_summary: catalogueSummary } }];"
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst query = (body.query || '').trim();\nlet language = body.language || 'kn-IN';\nconst persona = body.persona || 'Jarvis';\nconst hasConsent = Boolean(body.has_consent);\nconst imageBase64 = hasConsent ? (body.image_base64 || null) : null;\nconst garmentImageBase64 = body.garment_image_base64 || null;\nconst garmentCategory = body.garment_category || 'Saree';\nconst garmentName = body.garment_name || '';\nconst bodyLandmarks = body.body_landmarks || null;\nconst clothesMaskBase64 = body.clothes_mask_base64 || null;\nconst armMaskBase64 = body.arm_mask_base64 || null;\nconst segmentationMaskBase64 = body.segmentation_mask_base64 || null;\nconst catalogueItem = body.catalogue_item || null;\nconst catalogueSummary = body.catalogue_summary || [];\n\n// Script-based 8-language detection\nif (/[\\u0C80-\\u0CFF]/.test(query)) language = 'kn-IN';\nelse if (/[\\u0C00-\\u0C7F]/.test(query)) language = 'te-IN';\nelse if (/[\\u0B80-\\u0BFF]/.test(query)) language = 'ta-IN';\nelse if (/[\\u0D00-\\u0D7F]/.test(query)) language = 'ml-IN';\nelse if (/[\\u0980-\\u09FF]/.test(query)) language = 'bn-IN';\nelse if (/[\\u0900-\\u097F]/.test(query)) language = /साडी|दाखवा|किंमत|कशी/.test(query) ? 'mr-IN' : 'hi-IN';\n\nconst q = query.toLowerCase();\nlet intent = (body.intent || '').toUpperCase();\nif (!['VIRTUAL_TRYON', 'STYLING_ADVISOR', 'CATALOGUE_SCAN', 'SALES_ASSISTANT'].includes(intent)) {\n  if (/try|wear|drape|ಟ್ರೈ|ಹಾಕಿ|ತೊಟ್ಟು|ट्राई|पहन|ట్రై|ட்ரை|ട്രൈ|ट्राय|ট্রাই/.test(q)) intent = 'VIRTUAL_TRYON';\n  else if (/style|blouse|jewel|wedding|occasion|advice|ಬ್ಲೌಸ್|ಆಭರಣ|ಸಲಹೆ|ब्लाउज|सलाह/.test(q)) intent = 'STYLING_ADVISOR';\n  else if (/what is this|which saree|scan|weave|cluster|ಇದು ಯಾವುದು|ಯಾವ ಸೀರೆ|स्‍कैन|यह क्या है/.test(q)) intent = 'CATALOGUE_SCAN';\n  else intent = 'SALES_ASSISTANT';\n}\n\nreturn [{ json: { query, language, persona, intent, has_consent: hasConsent, image_base64: imageBase64, garment_image_base64: garmentImageBase64, garment_category: garmentCategory, garment_name: garmentName, body_landmarks: bodyLandmarks, clothes_mask_base64: clothesMaskBase64, arm_mask_base64: armMaskBase64, segmentation_mask_base64: segmentationMaskBase64, catalogue_item: catalogueItem, catalogue_summary: catalogueSummary } }];"
       },
       "id": "vox-lang-intent-node",
       "name": "Language ID (8 Langs) + Intent Classifier",
@@ -68,7 +68,7 @@
         "url": "http://localhost:5000/api/n8n/vton",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ query: $json.query, language: $json.language, has_consent: $json.has_consent, image_base64: $json.image_base64, garment_image_base64: $json.garment_image_base64 || null, garment_category: $json.garment_category || 'Saree', catalogue_item: $json.catalogue_item }) }}",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, language: $json.language, has_consent: $json.has_consent, image_base64: $json.image_base64, garment_image_base64: $json.garment_image_base64 || null, garment_category: $json.garment_category || 'Saree', garment_name: $json.garment_name || '', body_landmarks: $json.body_landmarks || null, clothes_mask_base64: $json.clothes_mask_base64 || null, arm_mask_base64: $json.arm_mask_base64 || null, segmentation_mask_base64: $json.segmentation_mask_base64 || null, catalogue_item: $json.catalogue_item }) }}",
         "options": {}
       },
       "id": "vox-tryon-worker",
@@ -79,7 +79,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const ctx = $input.first().json;\nconst item = ctx.catalogue_item || {};\nconst messages = [\n  {\n    role: 'system',\n    content: 'You are VOX AI Styling Advisor for a Karnataka handloom silk shop. Reply in language code ' + ctx.language + ' in 2 concise sentences with blouse, jewelry, and saree draping advice. Selected saree: ' + JSON.stringify(item)\n  },\n  {\n    role: 'user',\n    content: ctx.query || 'Suggest styling and blouse pairing for this saree.'\n  }\n];\nreturn [{ json: { messages, intent: ctx.intent, language: ctx.language, catalogue_item: item } }];"
+        "jsCode": "const ctx = $input.first().json;\nconst item = ctx.catalogue_item || {};\nconst catList = (ctx.catalogue_summary || []).map(c => `${c.id}: ${c.name} (${c.weave_type}, ${c.color}, Rs.${c.price_inr}, Occasion: ${c.occasion || 'Festive'})`).join('\\n');\nconst messages = [\n  {\n    role: 'system',\n    content: 'You are VOX AI Styling Advisor for a Karnataka handloom silk shop. Reply ONLY in language code ' + ctx.language + ' in 2-3 concise spoken sentences with matching blouse, accessories/jewelry, occasion suitability, and drape tips. Selected saree: ' + JSON.stringify(item) + '\\nShop Catalogue:\\n' + catList\n  },\n  {\n    role: 'user',\n    content: ctx.query || 'Suggest styling, occasion match, and blouse pairing for this saree.'\n  }\n];\nreturn [{ json: { messages, intent: ctx.intent, language: ctx.language, catalogue_item: item } }];"
       },
       "id": "vox-styling-prep",
       "name": "Prepare Styling Advisor Prompt",
@@ -93,7 +93,7 @@
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "sendHeaders": true,
         "headerParameters": {
-          "parameters": [{ "name": "Authorization", "value": "Bearer YOUR_GROQ_API_KEY" }]
+          "parameters": [{ "name": "Authorization", "value": "={{ 'Bearer ' + ($env.GROQ_API_KEY || 'YOUR_GROQ_API_KEY') }}" }]
         },
         "sendBody": true,
         "specifyBody": "json",
@@ -127,7 +127,7 @@
         "url": "http://localhost:5000/api/n8n/catalogue-lookup",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ query: $json.query, language: $json.language, catalogue_id: $json.catalogue_item ? $json.catalogue_item.id : null }) }}",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, language: $json.language, has_consent: $json.has_consent, image_base64: $json.image_base64 || null, catalogue_id: $json.catalogue_item ? $json.catalogue_item.id : null }) }}",
         "options": {}
       },
       "id": "vox-catalogue-scan",
@@ -138,7 +138,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const ctx = $input.first().json;\nconst messages = [\n  {\n    role: 'system',\n    content: 'You are VOX AI Sales Assistant for a Karnataka handloom MSME shop. Always reply in language code ' + ctx.language + ' in 2 concise spoken sentences. Ground answers in this catalogue: ' + JSON.stringify(ctx.catalogue_summary || [])\n  },\n  {\n    role: 'user',\n    content: ctx.query || 'Tell me about your handloom silk sarees.'\n  }\n];\nreturn [{ json: { messages, intent: ctx.intent, language: ctx.language, catalogue_item: ctx.catalogue_item } }];"
+        "jsCode": "const ctx = $input.first().json;\nconst catList = (ctx.catalogue_summary || []).map(c => `${c.id}: ${c.name} | ${c.weave_type} | ${c.fabric || c.weave_type} | ${c.color} | Rs.${c.price_inr} | Stock: ${c.in_stock === 0 ? 'Out' : 'Available'}`).join('\\n');\nconst messages = [\n  {\n    role: 'system',\n    content: 'You are VOX AI Sales Assistant for a Karnataka handloom MSME shop. Always reply ONLY in language code ' + ctx.language + ' in 2-3 concise spoken sentences. Ground every price, fabric, and availability answer strictly in this live catalogue:\\n' + catList\n  },\n  {\n    role: 'user',\n    content: ctx.query || 'Tell me about your handloom silk sarees.'\n  }\n];\nreturn [{ json: { messages, intent: ctx.intent, language: ctx.language, catalogue_item: ctx.catalogue_item } }];"
       },
       "id": "vox-sales-prep",
       "name": "Prepare Sales Assistant Prompt",
@@ -152,7 +152,7 @@
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "sendHeaders": true,
         "headerParameters": {
-          "parameters": [{ "name": "Authorization", "value": "Bearer YOUR_GROQ_API_KEY" }]
+          "parameters": [{ "name": "Authorization", "value": "={{ 'Bearer ' + ($env.GROQ_API_KEY || 'YOUR_GROQ_API_KEY') }}" }]
         },
         "sendBody": true,
         "specifyBody": "json",

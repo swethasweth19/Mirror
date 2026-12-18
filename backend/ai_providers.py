@@ -1,10 +1,14 @@
 """
-Multilingual LLM, Vision-Language, Grounded Karnataka Weaver/Sericulture KB, ASR & TTS.
+Multilingual LLM, Vision-Language, Catalogue Scan Vision Matcher,
+Grounded Karnataka Weaver/Sericulture KB, ASR & TTS.
 """
 
+import base64
+import io
 import os
 import re
 import requests
+from PIL import Image
 from backend.languages import SUPPORTED_LANGUAGES
 
 KARNATAKA_WEAVER_AND_SILK_KB = """
@@ -51,7 +55,7 @@ def _clean_llm_output(text: str) -> str:
 
 def _call_groq(messages: list[dict], is_vision: bool = False, max_tokens: int = 550) -> str | None:
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
-    if not api_key:
+    if not api_key or api_key.startswith("your_"):
         return None
     pool = _get_vision_models() if is_vision else _get_text_models()
     for model in pool:
@@ -99,14 +103,130 @@ def _call_gemini_text(system_prompt: str, user_prompt: str, image_base64: str | 
         if resp.ok:
             cands = resp.json().get("candidates", [])
             if cands:
-                return cands[0]["content"]["parts"][0].get("text", "").strip()
+                return _clean_llm_output(cands[0]["content"]["parts"][0].get("text", ""))
     except Exception:
         pass
     return None
 
 
-def _offline_weaver_or_general_fallback(query: str, language: str, intent: str, item: dict | None) -> str:
+def _format_catalogue_context(catalogue: list[dict], limit: int = 12) -> str:
+    """Format live SQLite inventory concisely for grounded LLM recommendations & sales QA."""
+    if not catalogue:
+        return "No active catalogue items currently stocked."
+    lines = []
+    for item in catalogue[:limit]:
+        stock_txt = (
+            f"In stock ({item.get('stock_qty', 5)} pcs)"
+            if int(item.get("in_stock", 1)) == 1
+            else "Out of stock"
+        )
+        lines.append(
+            f"- [{item.get('id')}] {item.get('name')} | Category: {item.get('category', 'Saree')} | "
+            f"Weave: {item.get('weave_type')} | Fabric: {item.get('fabric') or item.get('weave_type')} | "
+            f"Color: {item.get('color')} | Occasion: {item.get('occasion', 'Wedding, Festive')} | "
+            f"Price: Rs.{item.get('price_inr', 0)} | {stock_txt} | Origin: {item.get('cluster_origin')}"
+        )
+    return "\n".join(lines)
+
+
+def _hex_to_rgb(hex_str: str | None) -> tuple[int, int, int]:
+    h = (hex_str or "").lstrip("#")
+    if len(h) == 6:
+        try:
+            return tuple(int(h[i : i + 2], 16) for i in (0, 2, 4))
+        except ValueError:
+            pass
+    return (155, 27, 48)
+
+
+def match_scanned_image_to_catalogue(
+    image_base64: str | None,
+    catalogue: list[dict],
+    query: str = "",
+) -> dict | None:
+    """
+    Identify the closest catalogue garment from a camera scan frame using:
+      1. VLM catalogue ID / weave recognition when an API key is configured, and/or
+      2. Dominant central garment RGB color similarity against `catalogue[i].primary_hex`.
+    Returns `{ item, confidence, detected_rgb, method }` or None.
+    """
+    if not catalogue:
+        return None
+
+    # First check if VLM can directly identify the weave/SKU from the live frame
+    if image_base64:
+        clean_b64 = image_base64 if image_base64.startswith("data:") else f"data:image/jpeg;base64,{image_base64}"
+        inv_text = "\n".join(f"{it['id']}: {it['name']} ({it.get('color','')}, {it.get('weave_type','')})" for it in catalogue[:15])
+        vlm_id_msg = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a garment scanner. Match the visible saree/garment in the image to the closest item ID "
+                    "from the shop catalogue below. Reply ONLY with the exact ID (e.g. SAREE-MYS-001) or NONE.\n" + inv_text
+                ),
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": f"Identify which catalogue item matches this saree/garment. Hint: '{query}'"},
+                    {"type": "image_url", "image_url": {"url": clean_b64}},
+                ],
+            },
+        ]
+        vlm_out = _call_groq(vlm_id_msg, is_vision=True, max_tokens=40)
+        if vlm_out:
+            for it in catalogue:
+                if it["id"].upper() in vlm_out.upper():
+                    return {"item": it, "confidence": 0.92, "method": "vlm_catalogue_match"}
+
+        # Fallback: local dominant garment center-region RGB color match (runs offline in RAM)
+        try:
+            raw_b64 = image_base64.split(",", 1)[1] if "," in image_base64 else image_base64
+            img = Image.open(io.BytesIO(base64.b64decode(raw_b64))).convert("RGB")
+            w, h = img.size
+            crop = img.crop((int(w * 0.28), int(h * 0.32), int(w * 0.72), int(h * 0.78)))
+            crop.thumbnail((64, 64))
+            pixels = list(crop.getdata())
+            # Prefer vivid pixels if available, else median RGB
+            vivid = [p for p in pixels if max(p) - min(p) > 25]
+            sample = vivid if len(vivid) >= 15 else pixels
+            avg_r = sum(p[0] for p in sample) / max(len(sample), 1)
+            avg_g = sum(p[1] for p in sample) / max(len(sample), 1)
+            avg_b = sum(p[2] for p in sample) / max(len(sample), 1)
+            img.close()
+
+            best_item = None
+            best_dist = 1e9
+            for it in catalogue:
+                pr, pg, pb = _hex_to_rgb(it.get("primary_hex"))
+                dist = ((avg_r - pr) ** 2 + (avg_g - pg) ** 2 + (avg_b - pb) ** 2) ** 0.5
+                if dist < best_dist:
+                    best_dist = dist
+                    best_item = it
+            if best_item:
+                conf = round(max(0.45, min(0.88, 1.0 - best_dist / 360.0)), 2)
+                return {
+                    "item": best_item,
+                    "confidence": conf,
+                    "detected_rgb": [int(avg_r), int(avg_g), int(avg_b)],
+                    "method": "color_palette_match",
+                }
+        except Exception:
+            pass
+
+    return {"item": catalogue[0], "confidence": 0.5, "method": "catalogue_default"}
+
+
+def _offline_grounded_fallback(
+    query: str,
+    language: str,
+    intent: str,
+    item: dict | None,
+    catalogue: list[dict],
+) -> str:
+    """Grounded multilingual fallback using SQLite catalogue + Karnataka Silk KB when LLMs are unreachable."""
     q = (query or "").lower()
+
     if any(k in q for k in ("how silk", "silk is made", "silkworm", "cocoon", "sericulture", "reeling", "ರೇಷ್ಮೆ ಹೇಗೆ", "रेशम कैसे")):
         if language == "kn-IN":
             return (
@@ -119,25 +239,76 @@ def _offline_weaver_or_general_fallback(query: str, language: str, intent: str, 
             "The cocoons are gently boiled to loosen natural gum, reeled into raw yarn, twisted, dyed in vibrant colors, and woven on handlooms with zari into sarees."
         )
 
-    if any(k in q for k in ("weaver", "weavers", "viver", "famous", "cluster", "handloom", "mysore", "ilkal", "ramanagara", "doddaballapura", "molakalmuru", "ನೇಯ್ಗೆ", "ನೇಕಾರ")):
+    if any(k in q for k in ("weaver", "weavers", "viver", "cluster", "ramanagara", "doddaballapura", "ನೇಕಾರ")) and not item:
         if language == "kn-IN":
             return (
-                "ಕರ್ನಾಟಕದ ಪ್ರಮುಖ ರೇಷ್ಮೆ ಮತ್ತು ಕೈಮಗ್ಗ ಕೇಂದ್ರಗಳು: ಮೈಸೂರು (ಮೈಸೂರು ಸಿಲ್ಕ್), ರಾಮನಗರ (ರೇಷ್ಮೆ ಗೂಡು ಮಾರುಕಟ್ಟೆ - ಸಿಲ್ಕ್ ಸಿಟಿ), "
+                "ಕರ್ನಾಟಕದ ಪ್ರಮುಖ ರೇಷ್ಮೆ ಮತ್ತು ಕೈಮಗ್ಗ ಕೇಂದ್ರಗಳು: ಮೈಸೂರು (ಮೈಸೂರು ಸಿಲ್ಕ್), ರಾಮನಗರ (ಸಿಲ್ಕ್ ಸಿಟಿ), "
                 "ಶಿಡ್ಲಘಟ್ಟ, ದೊಡ್ಡಬಳ್ಳಾಪುರ, ಇಳಕಲ್ (ಬಾಗಲಕೋಟೆ), ಮೊಳಕಾಲ್ಮೂರು (ಚಿತ್ರದುರ್ಗ), ಗುಳೇದಗುಡ್ಡ ಮತ್ತು ಉಡುಪಿ."
             )
         return (
-            "Karnataka's most famous silk and handloom weaving hubs are Mysuru (GI-tagged Mysore Silk), Ramanagara (Silk City cocoon hub), "
-            "Siddlaghatta, Doddaballapura, Ilkal (Bagalkot's Tope Teni & Kasuti weave), Molakalmuru (temple-border silk), Guledgudda Khana, and Udupi Cotton."
+            "Karnataka's renowned silk and handloom weaving hubs are Mysuru (GI-tagged Mysore Silk), Ramanagara (Silk City cocoon market), "
+            "Siddlaghatta, Doddaballapura, Ilkal (Bagalkot), Molakalmuru (Chitradurga), Guledgudda Khana, and Udupi Cotton."
         )
 
-    if item and intent == "VIRTUAL_TRYON":
+    # Occasion / budget / list recommendation fallback from live SQLite catalogue
+    if catalogue and any(k in q for k in ("wedding", "festival", "festive", "party", "daily", "office", "summer", "under", "list", "show all", "available", "options", "ಮದುವೆ", "ಹಬ್ಬ")):
+        matched = catalogue
+        for occ in ("wedding", "bridal", "festival", "festive", "party", "daily", "office", "summer", "casual"):
+            if occ in q:
+                sub = [c for c in catalogue if occ in (c.get("occasion") or "").lower()]
+                if sub:
+                    matched = sub
+                    break
+        summary = ", ".join(f"{c['name']} (Rs.{c['price_inr']})" for c in matched[:3])
         if language == "kn-IN":
-            return "ನಿಮ್ಮ ಮುಖವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಿ ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ತೋರಿಸಲಾಗಿದೆ."
-        return "Here is your face-protected virtual try-on preview!"
+            kn_sum = ", ".join(f"{c.get('name_kn') or c['name']} (₹{c['price_inr']})" for c in matched[:3])
+            return f"ನಮ್ಮ ಅಂಗಡಿಯಲ್ಲಿ ಈ ಸುಂದರ ಸೀರೆಗಳು ಲಭ್ಯವಿವೆ: {kn_sum}. ಯಾವುದನ್ನು ಟ್ರೈ ಮಾಡಲು ಬಯಸುತ್ತೀರಿ?"
+        return f"From our live shop catalogue, I recommend: {summary}. Say 'Try on' with any saree name to preview it on you!"
+
+    if item:
+        name_kn = item.get("name_kn") or item["name"]
+        name_en = item["name"]
+        price = item.get("price_inr", 0)
+        weave = item.get("weave_type", "Handloom")
+        fabric = item.get("fabric") or weave
+        color = item.get("color", "")
+        origin = item.get("cluster_origin", "Karnataka")
+        story = item.get("cluster_story", "")
+        stock_ok = int(item.get("in_stock", 1)) == 1
+        stock_en = f"in stock ({item.get('stock_qty', 5)} pieces available)" if stock_ok else "currently out of stock"
+        stock_kn = "ಸ್ಟಾಕ್‌ನಲ್ಲಿ ಲಭ್ಯವಿದೆ" if stock_ok else "ಪ್ರಸ್ತುತ ಸ್ಟಾಕ್ ಇಲ್ಲ"
+
+        if intent == "VIRTUAL_TRYON":
+            if language == "kn-IN":
+                return f"ನಿಮ್ಮ ಮುಖವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಿ {name_kn} ({weave}, ₹{price}) ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ತೋರಿಸಲಾಗಿದೆ."
+            return f"Here is your face-protected virtual try-on preview for {name_en} ({weave}, Rs.{price})."
+
+        if intent == "STYLING_ADVISOR":
+            if language == "kn-IN":
+                return (
+                    f"{name_kn} ({color}) ಸೀರೆಗೆ ಚಿನ್ನದ ಅಥವಾ ಕಾಂಟ್ರಾಸ್ಟ್ ಕಸೂತಿ ಬ್ಲೌಸ್ ಮತ್ತು ಸಾಂಪ್ರದಾಯಿಕ ಟೆಂಪಲ್ ಆಭರಣಗಳು ತುಂಬಾ ಚೆನ್ನಾಗಿ ಒಪ್ಪುತ್ತವೆ. "
+                    f"ಇದು {item.get('occasion', 'ಮದುವೆ ಮತ್ತು ಹಬ್ಬದ')} ಸಂದರ್ಭಗಳಿಗೆ ಸೂಕ್ತವಾಗಿದೆ (ಬೆಲೆ ₹{price})."
+                )
+            return (
+                f"For {name_en} ({color}, {fabric}), pair it with a contrast embroidered blouse, antique temple gold jewelry, "
+                f"and neatly pinned Nivi pleats. Ideal for {item.get('occasion', 'weddings and festive occasions')}, priced at Rs.{price}."
+            )
+
+        if intent == "CATALOGUE_SCAN":
+            if language == "kn-IN":
+                return f"ಇದು {origin} ಮೂಲದ {name_kn} ({weave}, {fabric}). ಬೆಲೆ ₹{price}, {stock_kn}. {story}"
+            return f"Identified {name_en} ({weave}, {fabric}) woven in {origin}. Priced at Rs.{price}, {stock_en}. {story}"
+
+        # SALES_ASSISTANT with selected item
+        if language == "kn-IN":
+            return f"{name_kn} ({weave}, {fabric}) ಬೆಲೆ ₹{price} ಮತ್ತು {stock_kn}. ಮೂಲ: {origin}. {story}"
+        if language == "hi-IN":
+            return f"{name_en} ({weave}, {fabric}) की कीमत ₹{price} है और यह अभी उपलब्ध है। उत्पत्ति: {origin}।"
+        return f"{name_en} is crafted in {fabric} ({weave}) from {origin}, priced at Rs.{price}, and is {stock_en}. {story}"
 
     if language == "kn-IN":
-        return "ನಾನು ನಿಮಗೆ ಸುದ್ದಿ, ಹವಾಮಾನ, ರೇಷ್ಮೆ ತಯಾರಿಕೆ, ನೇಕಾರರ ಮಾಹಿತಿ ಅಥವಾ ಡ್ರೆಸ್ ಟ್ರೈ-ಆನ್ ಕುರಿತು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ."
-    return "I can answer questions about silk making, famous handloom weavers, headlines, weather, outfit styling, and virtual dress try-on!"
+        return "ನಮ್ಮಲ್ಲಿ ಮೈಸೂರು ರೇಷ್ಮೆ, ಇಳಕಲ್, ಮೊಳಕಾಲ್ಮೂರು ಮತ್ತು ಉಡುಪಿ ಹತ್ತಿ ಸೀರೆಗಳು ಲಭ್ಯವಿವೆ. ಯಾವ ಸೀರೆಯನ್ನು ಟ್ರೈ ಮಾಡಲಿ?"
+    return "We stock GI-tagged Mysore Silk, Ilkal, Molakalmuru, Doddaballapura, and Udupi Cotton sarees. Ask for prices, styling advice, or say Try On!"
 
 
 def generate_retail_reply(
@@ -151,76 +322,119 @@ def generate_retail_reply(
     sentiment_info: dict | None = None,
 ) -> str:
     """
-    Generate a concise, accurate, sentiment-aware reply strictly in `language`.
+    Generate a concise, catalogue-grounded, sentiment-aware reply strictly in `language`.
     """
     lang_info = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["kn-IN"])
     lang_name = lang_info["name"]
     persona_name = "Lisa" if str(persona).lower().strip() == "lisa" else "Jarvis"
     tone = (sentiment_info or {}).get("tone_instruction", "Respond warmly and clearly.")
 
-    item_context = ""
+    catalogue_ctx = _format_catalogue_context(catalogue)
+    item_context = "No specific saree selected yet."
     if selected_item and selected_item.get("name"):
-        item_context = f"Active uploaded garment: {selected_item.get('name')} ({selected_item.get('category', 'Dress/Saree')})."
+        in_stk = "In Stock" if int(selected_item.get("in_stock", 1)) == 1 else "Out of Stock"
+        item_context = (
+            f"Currently selected item: [{selected_item.get('id')}] {selected_item.get('name')} "
+            f"(Category: {selected_item.get('category', 'Saree')}, Weave: {selected_item.get('weave_type', '')}, "
+            f"Fabric: {selected_item.get('fabric', '')}, Color: {selected_item.get('color', '')}, "
+            f"Price: Rs.{selected_item.get('price_inr', 0)}, {in_stk}, "
+            f"Occasion: {selected_item.get('occasion', '')}, Origin: {selected_item.get('cluster_origin', '')}). "
+            f"Story: {selected_item.get('cluster_story', '')}"
+        )
 
     system_prompt = (
-        f"You are {persona_name}, the intelligent VOX AI Smart Mirror assistant. "
-        f"STRICT RULE 1: Reply ONLY in {lang_name} ({language}). Never mix two languages in one reply. "
-        f"STRICT RULE 2: Do NOT output <think> tags. Answer in 2-4 clear, helpful spoken sentences. "
-        f"Customer sentiment tone guidance: {tone} "
-        f"Intent: {intent}. {item_context}\n"
-        f"Use this verified reference whenever asked about weavers, handloom clusters, or how silk is made:\n"
-        f"{KARNATAKA_WEAVER_AND_SILK_KB}"
+        f"You are {persona_name}, the VOX AI Smart Mirror retail assistant for a Karnataka handloom & silk saree showroom. "
+        f"STRICT RULE 1: Reply ONLY in {lang_name} ({language}). Never mix languages unless the customer used a saree proper noun. "
+        f"STRICT RULE 2: Do NOT output <think> tags or markdown bullet spam. Answer in 2-4 natural, helpful spoken sentences. "
+        f"STRICT RULE 3: Only quote prices, fabrics, stock availability, and weaves from the LIVE SHOP CATALOGUE below; never invent prices or products. "
+        f"Customer sentiment tone guidance: {tone}\n"
+        f"Intent: {intent}\n"
+        f"{item_context}\n\n"
+        f"LIVE SHOP CATALOGUE:\n{catalogue_ctx}\n\n"
+        f"HANDLOOM & SERICULTURE KNOWLEDGE BASE:\n{KARNATAKA_WEAVER_AND_SILK_KB}"
     )
 
     reply = None
-    if intent == "STYLING_ADVISOR" and image_base64:
+    if intent in ("STYLING_ADVISOR", "CATALOGUE_SCAN") and image_base64:
         clean_b64 = image_base64 if image_base64.startswith("data:") else f"data:image/jpeg;base64,{image_base64}"
+        task_prompt = (
+            f"Customer asks: '{query}'. Inspect the mirror image and recommend matching sarees, blouse colors, and jewelry from the LIVE SHOP CATALOGUE ONLY in {lang_name}."
+            if intent == "STYLING_ADVISOR"
+            else f"Customer asks: '{query}'. Identify the saree/garment shown in the camera image, match it to the LIVE SHOP CATALOGUE (weave, fabric, origin, price, availability), and answer ONLY in {lang_name}."
+        )
         vision_messages = [
             {"role": "system", "content": system_prompt},
             {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "text",
-                        "text": f"User asks: '{query}'. Critique the outfit in the mirror photo and suggest color harmony or styling tips ONLY in {lang_name}.",
-                    },
+                    {"type": "text", "text": task_prompt},
                     {"type": "image_url", "image_url": {"url": clean_b64}},
                 ],
             },
         ]
-        reply = _call_groq(vision_messages, is_vision=True) or _call_gemini_text(system_prompt, query, image_base64)
+        reply = _call_groq(vision_messages, is_vision=True) or _call_gemini_text(system_prompt, task_prompt, image_base64)
 
     if not reply:
         text_messages = [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": query or "Hello"},
+            {"role": "user", "content": query or "Help me explore your handloom sarees."},
         ]
         reply = _call_groq(text_messages, is_vision=False) or _call_gemini_text(system_prompt, query)
 
     if reply:
         return reply
 
-    return _offline_weaver_or_general_fallback(query, language, intent, selected_item)
+    return _offline_grounded_fallback(query, language, intent, selected_item, catalogue)
 
 
-def transcribe_audio_whisper(audio_bytes: bytes, filename: str = "audio.webm", language_hint: str = "kn") -> dict:
-    """Transcribe shop-floor audio using Groq Whisper."""
+WHISPER_LANG_TO_BCP47 = {
+    "kannada": "kn-IN",
+    "kn": "kn-IN",
+    "telugu": "te-IN",
+    "te": "te-IN",
+    "hindi": "hi-IN",
+    "hi": "hi-IN",
+    "tamil": "ta-IN",
+    "ta": "ta-IN",
+    "malayalam": "ml-IN",
+    "ml": "ml-IN",
+    "marathi": "mr-IN",
+    "mr": "mr-IN",
+    "bengali": "bn-IN",
+    "bn": "bn-IN",
+    "english": "en-IN",
+    "en": "en-IN",
+}
+
+
+def transcribe_audio_whisper(audio_bytes: bytes, filename: str = "audio.webm", language_hint: str = "auto") -> dict:
+    """Transcribe shop-floor multilingual audio using Groq Whisper (supports auto-detect or language hint)."""
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
-    if not api_key:
+    if not api_key or api_key.startswith("your_"):
         return {"text": "", "error": "GROQ_API_KEY not configured for server ASR."}
 
     model = os.environ.get("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
-    lang_code = language_hint.split("-")[0].lower() if language_hint else "kn"
+    data_payload = {"model": model, "response_format": "verbose_json"}
+    if language_hint and language_hint.lower() != "auto":
+        data_payload["language"] = language_hint.split("-")[0].lower()
+
     try:
         resp = requests.post(
             "https://api.groq.com/openai/v1/audio/transcriptions",
             headers={"Authorization": f"Bearer {api_key}"},
             files={"file": (filename, audio_bytes, "audio/webm")},
-            data={"model": model, "language": lang_code},
+            data=data_payload,
             timeout=15,
         )
         if resp.ok:
-            return {"text": resp.json().get("text", "").strip(), "model": model}
+            res_json = resp.json()
+            raw_lang = (res_json.get("language") or "").lower().strip()
+            detected_bcp47 = WHISPER_LANG_TO_BCP47.get(raw_lang)
+            return {
+                "text": (res_json.get("text") or "").strip(),
+                "detected_language": detected_bcp47,
+                "model": model,
+            }
         return {"text": "", "error": f"ASR upstream error ({resp.status_code})"}
     except Exception as exc:
         return {"text": "", "error": str(exc)}

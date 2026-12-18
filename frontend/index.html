@@ -3,49 +3,83 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VOX AI — Smart Mirror | Jarvis &amp; Lisa</title>
+  <title>VOX AI — Smart Mirror | Virtual Saree Try-On</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Live Mirrored Camera Stream + Live Lenskart-style AR Clothing Overlay -->
+  <!-- Live Mirrored Camera Stream + Live AR Fitting Canvas -->
   <video id="video" class="mirrored" autoplay muted playsinline></video>
   <canvas id="arCanvas" class="ar-canvas"></canvas>
   <canvas id="captureCanvas" class="hidden-canvas"></canvas>
 
   <div class="mirror" id="main-mirror">
-    <!-- Virtual Try-On Result Overlay (full photo with protected face) -->
+    <!-- Try-On Loading Shimmer -->
+    <div id="tryon-loading-overlay" class="tryon-loading-overlay hidden">
+      <div class="spinner-ring"></div>
+      <div id="tryon-loading-text">✨ Draping Saree &amp; Preserving Face...</div>
+    </div>
+
+    <!-- Virtual Try-On Result Stage with Before / After Comparison & Consented Save -->
     <div id="tryon-stage" class="tryon-stage hidden">
       <div class="tryon-header">
-        <span id="tryon-badge">✨ VIRTUAL TRY-ON • FACE PROTECTED</span>
+        <span id="tryon-badge">✨ VIRTUAL SAREE TRY-ON • FACE PROTECTED</span>
         <div class="tryon-header-btns">
+          <button id="compare-toggle-btn" class="ghost-btn active" onclick="toggleCompareMode()">⇄ Before / After</button>
+          <button id="save-tryon-btn" class="ghost-btn gold-ghost" onclick="saveTryOnWithConsent()">💾 Save Look</button>
           <button id="retry-tryon-btn" class="ghost-btn" onclick="triggerTryOnFlow()">↻ Retake</button>
           <button id="close-tryon-btn" class="ghost-btn" onclick="clearTryOnPreview()">✕ Close</button>
         </div>
       </div>
-      <img id="tryon-result-img" alt="Full virtual try-on preview" />
+
+      <div class="compare-viewport" id="compare-viewport">
+        <img id="tryon-before-img" class="compare-before hidden" alt="Before capture" />
+        <img id="tryon-result-img" class="compare-after" alt="Virtual saree try-on preview" />
+        <div id="compare-divider" class="compare-divider hidden">
+          <span class="compare-tag left">BEFORE</span>
+          <span class="compare-tag right">SAREE TRY-ON</span>
+        </div>
+      </div>
+
+      <div id="compare-slider-wrap" class="compare-slider-wrap hidden">
+        <span>Before</span>
+        <input id="compare-slider" type="range" min="0" max="100" value="50" oninput="updateCompareSplit(this.value)" aria-label="Before and after split comparison" />
+        <span>After</span>
+      </div>
       <div id="tryon-meta" class="tryon-meta"></div>
     </div>
 
-    <!-- Top-Left: Clock & Date -->
+    <!-- Top-Left: Brand, Clock, Date & Compact Live Headlines -->
     <div class="widget top-left">
       <div class="brand-tag" id="brand-tag">VOX AI • ಸ್ಮಾರ್ಟ್ ಮಿರರ್</div>
       <div id="clock">00:00</div>
       <div id="date">Loading...</div>
+
+      <div class="news-card" id="news-card">
+        <div class="headlines-header">
+          <div class="panel-title" id="news-title">📰 TOP HEADLINES</div>
+          <div style="display:flex;gap:4px;">
+            <button class="mini-refresh-btn" id="news-refresh-btn" onclick="fetchNews()" title="Refresh news">↻</button>
+            <button class="mini-refresh-btn" id="news-toggle-btn" onclick="toggleNewsCard()" title="Toggle headlines">▾</button>
+          </div>
+        </div>
+        <div id="news-items" class="news-list">Loading headlines...</div>
+      </div>
     </div>
 
-    <!-- Top-Center: Persona (Jarvis / Lisa), 8 Languages, Privacy & Steady Voice Status -->
+    <!-- Top-Center: Privacy Pill, Sentiment, Voice Persona (Jarvis/Lisa), 8 Languages & Voice Hub -->
     <div class="top-center">
       <div class="status-pills-row">
         <div class="privacy-pill" id="privacy-pill">🔒 ಮೆಮೊರಿಯಲ್ಲಿ ಮಾತ್ರ • ಸುರಕ್ಷಿತ</div>
         <div class="sentiment-pill" id="sentiment-pill">😐 Neutral</div>
         <div class="persona-bar" role="group" aria-label="Voice Persona">
           <button class="persona-btn active" data-persona="jarvis" id="persona-jarvis-btn" onclick="setPersona('jarvis', true)">
-            🤵 Jarvis (Male)
+            🤵 Jarvis
           </button>
           <button class="persona-btn" data-persona="lisa" id="persona-lisa-btn" onclick="setPersona('lisa', true)">
-            👩 Lisa (Female)
+            👩 Lisa
           </button>
         </div>
+        <a class="portal-link-pill" href="/portal" target="_blank" id="portal-link">📊 Store Portal</a>
       </div>
 
       <div class="lang-bar" id="lang-bar" role="group" aria-label="Language selector">
@@ -67,68 +101,92 @@
       </div>
     </div>
 
-    <!-- Top-Right: Weather + Camera Controls + Dress/Saree Try-On Upload -->
+    <!-- Top-Right: Weather + Live Pose Status + Selected Product Card + Custom Upload + Quick Actions -->
     <div class="widget top-right">
-      <div class="weather-box">
-        <div id="weather">🌤 --°C</div>
-        <div id="weather-desc">WEATHER</div>
-        <div id="weather-city">BANGALORE, IN</div>
+      <div class="weather-pose-row">
+        <div class="weather-box">
+          <div id="weather">🌤 --°C</div>
+          <div id="weather-desc">WEATHER</div>
+          <div id="weather-city">BANGALORE, IN</div>
+        </div>
+        <div class="pose-col">
+          <div id="pose-status" class="pose-badge">👁 Detecting person...</div>
+          <div class="cam-btn-row">
+            <button id="retry-cam-btn" class="cam-retry-btn hidden" onclick="retryCamera()">📷 Retry</button>
+            <button id="flip-cam-btn" class="cam-flip-btn" onclick="flipMirror()">⇄ Flip</button>
+          </div>
+        </div>
       </div>
 
-      <div class="pose-row">
-        <div id="pose-status" class="pose-badge">📷 ಕ್ಯಾಮೆರಾ ಸಿದ್ಧ</div>
-        <button id="retry-cam-btn" class="cam-retry-btn hidden" onclick="retryCamera()">📷 Retry</button>
-        <button id="flip-cam-btn" class="cam-flip-btn" onclick="flipMirror()">⇄ Flip</button>
+      <!-- Selected Saree / Garment Card -->
+      <div id="active-saree-card" class="saree-card">
+        <img id="active-saree-thumb" class="active-saree-thumb hidden" alt="Selected saree" />
+        <div class="saree-card-info">
+          <div class="saree-card-label" id="selected-label">SELECTED GARMENT</div>
+          <div id="active-saree-name">Loading catalogue...</div>
+          <div id="active-saree-sub"></div>
+          <div id="active-saree-meta" class="saree-card-meta"></div>
+        </div>
       </div>
 
+      <!-- Optional Custom Garment Upload -->
       <div class="tryon-upload-box">
-        <div class="upload-box-header" id="upload-box-title">👗 ಉಡುಪು / ರೇಷ್ಮೆ ಸೀರೆ ಟ್ರೈ-ಆನ್</div>
+        <div class="upload-box-header" id="upload-box-title">👗 ಸ್ವಂತ ಸೀರೆ / ಉಡುಪು ಅಪ್ಲೋಡ್</div>
         <div class="upload-row">
           <img id="uploaded-garment-thumb" class="garment-thumb hidden" alt="Uploaded garment" />
           <label class="upload-pill" for="garment-upload-input" id="upload-garment-label">
-            📤 Upload Dress / Saree
+            📤 Upload Custom
           </label>
           <input id="garment-upload-input" type="file" accept="image/*" class="hidden" onchange="handleGarmentUpload(event)" />
           <select id="garment-category-select" class="garment-cat-select" aria-label="Garment type">
             <option value="Saree">Saree</option>
             <option value="Dress">Dress</option>
+            <option value="Handloom Garment">Garment</option>
           </select>
           <button id="clear-upload-btn" class="cam-flip-btn hidden" onclick="clearUploadedGarment()">✕</button>
         </div>
         <div id="uploaded-file-name" class="uploaded-name hidden"></div>
       </div>
 
+      <!-- Primary Mirror Action Controls -->
       <div class="quick-actions">
         <button class="action-btn gold" id="btn-tryon" onclick="triggerTryOnFlow()">👗 Try On</button>
+        <button class="action-btn" id="btn-scan" onclick="triggerCatalogueScan()">🏷 Scan Saree</button>
+        <button class="action-btn" id="btn-style" onclick="triggerStylingAdvice()">✨ Style Advice</button>
         <button class="action-btn" id="btn-ar-toggle" onclick="toggleLiveAR()">🪄 AR Fit: ON</button>
-        <button class="action-btn" id="btn-style" onclick="triggerStylingAdvice()">👔 Outfit Check</button>
         <button class="action-btn" id="btn-mute" onclick="silenceVoice()">🔇 Mute</button>
         <button class="action-btn danger" id="btn-erase" onclick="endSessionAndErase()">🗑 Erase</button>
       </div>
     </div>
 
-    <!-- Bottom-Left: Top Headlines (Live News) -->
-    <div class="widget bottom-left">
-      <div class="headlines-header">
-        <div class="panel-title" id="news-title">📰 TOP HEADLINES</div>
-        <button class="mini-refresh-btn" id="news-refresh-btn" onclick="fetchNews()">↻</button>
+    <!-- Bottom-Left: Shop Saree Catalogue with Category Filters -->
+    <div class="widget bottom-left" id="catalogue-panel">
+      <div class="catalogue-header">
+        <div class="panel-title" id="catalogue-title">🧵 SHOP CATALOGUE (SPEAK OR TAP)</div>
+        <div class="cat-filters" id="cat-filters">
+          <button class="filter-chip active" data-filter="all" onclick="setCatalogueFilter('all')">All</button>
+          <button class="filter-chip" data-filter="Saree" onclick="setCatalogueFilter('Saree')">Sarees</button>
+          <button class="filter-chip" data-filter="Silk" onclick="setCatalogueFilter('Silk')">Silk</button>
+          <button class="filter-chip" data-filter="Cotton" onclick="setCatalogueFilter('Cotton')">Cotton</button>
+          <button class="filter-chip" data-filter="Wedding" onclick="setCatalogueFilter('Wedding')">Wedding</button>
+        </div>
       </div>
-      <div id="news-items" class="news-list">Loading headlines...</div>
+      <div id="catalogue-strip" class="catalogue-strip">Loading shop sarees...</div>
     </div>
 
     <!-- Bottom-Right: Jarvis / Lisa AI Spoken Response -->
     <div class="widget bottom-right">
       <div id="ai-status" class="panel-title">🤵 JARVIS • VOX AI</div>
-      <div id="ai-response">ನಮಸ್ಕಾರ! ನಾನು ಜಾರ್ವಿಸ್. ಡ್ರೆಸ್ ಅಥವಾ ರೇಷ್ಮೆ ಸೀರೆ ಫೋಟೋ ಅಪ್ಲೋಡ್ ಮಾಡಿ ಟ್ರೈ-ಆನ್ ನೋಡಿ!</div>
+      <div id="ai-response">ನಮಸ್ಕಾರ! ನಾನು ಜಾರ್ವಿಸ್. ಕ್ಯಾಟಲಾಗ್ ಸೀರೆಯನ್ನು ಆಯ್ಕೆ ಮಾಡಿ ಅಥವಾ ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಿ!</div>
     </div>
 
-    <!-- Bottom Bar: Text Ask + Voice Clip + Hints -->
+    <!-- Bottom Bar: Text Fallback + Whisper Voice Clip + Voice Command Hints -->
     <div class="bottom-dock">
       <form id="text-query-form" class="query-bar" onsubmit="handleTextQuery(event)">
         <input
           id="text-query-input"
           type="text"
-          placeholder="ಕನ್ನಡ / English ನಲ್ಲಿ ಕೇಳಿ..."
+          placeholder="ಕನ್ನಡ / English / हिन्दी ನಲ್ಲಿ ಕೇಳಿ..."
           autocomplete="off"
         />
         <button type="submit" id="send-btn" class="send-btn">ಕೇಳಿ</button>
@@ -137,11 +195,11 @@
         </button>
       </form>
       <div class="voice-hints" id="voice-hints">
-        <span>🗣 <b>"Jarvis / Lisa / Vox"</b></span> ·
-        <span>📰 <b>"News / Headlines"</b></span> ·
-        <span>🌤 <b>"Weather"</b></span> ·
-        <span>👗 <b>"Try on"</b></span> ·
-        <span>👔 <b>"How do I look"</b></span> ·
+        <span>🗣 <b>"Vox / Jarvis / Lisa"</b></span> ·
+        <span>👗 <b>"Try Mysore Silk"</b></span> ·
+        <span>🏷 <b>"Scan this saree"</b></span> ·
+        <span>✨ <b>"Wedding styling"</b></span> ·
+        <span>🌐 <b>"Speak Hindi / Kannada"</b></span> ·
         <span>🗑 <b>"Erase"</b></span>
       </div>
     </div>
@@ -152,10 +210,10 @@
         <div class="modal-icon">🔒</div>
         <h3 id="consent-title">Camera Consent</h3>
         <p id="consent-text">
-          May I capture a temporary mirror photo to protect your face and generate the full virtual try-on?
+          May I capture a temporary mirror photo to protect your face and generate the virtual saree try-on?
         </p>
         <p class="consent-sub" id="consent-sub">
-          Your face is preserved and the image stays in memory only — erased immediately after the session.
+          Your face is preserved and temporary frames stay in memory only — erased immediately when the session ends.
         </p>
         <div class="modal-actions">
           <button class="action-btn gold" id="consent-allow-btn" onclick="grantConsentAndContinue()">✓ Allow Camera</button>

@@ -24,7 +24,11 @@ from flask_cors import CORS
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-from backend.ai_providers import generate_retail_reply, transcribe_audio_whisper
+from backend.ai_providers import (
+    generate_retail_reply,
+    match_scanned_image_to_catalogue,
+    transcribe_audio_whisper,
+)
 from backend.db import (
     delete_catalogue_item,
     get_analytics_summary,
@@ -35,9 +39,14 @@ from backend.db import (
     search_catalogue,
     upsert_catalogue_item,
 )
-from backend.languages import SUPPORTED_LANGUAGES, classify_intent, detect_language
+from backend.languages import (
+    SUPPORTED_LANGUAGES,
+    classify_intent,
+    detect_language,
+    parse_language_switch_command,
+)
 from backend.sentiment import analyze_sentiment
-from backend.vton import run_virtual_tryon
+from backend.vton import get_vton_capabilities, run_virtual_tryon
 
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 
@@ -52,13 +61,15 @@ ACTIVE_SESSIONS: dict[str, dict] = {}
 
 
 def _resolve_catalogue_item(catalogue_id: str | None, query: str) -> dict | None:
+    """Prefer an explicit spoken weave/color match in `query` over a stale UI selection."""
+    if query:
+        matches = search_catalogue(query)
+        if matches:
+            return matches[0]
     if catalogue_id:
         item = get_catalogue_item(catalogue_id)
         if item:
             return item
-    matches = search_catalogue(query)
-    if matches:
-        return matches[0]
     all_items = list_catalogue(active_only=True)
     return all_items[0] if all_items else None
 
@@ -95,10 +106,13 @@ def static_files(path):
     target = os.path.join(FRONTEND_DIR, path)
     if os.path.isfile(target):
         return send_from_directory(FRONTEND_DIR, path)
+    # Return genuine 404 for missing API routes or asset files instead of masking with HTML
+    if path.startswith(("api/", "assets/")) or "." in os.path.basename(path):
+        return jsonify({"error": "Resource not found"}), 404
     return send_from_directory(FRONTEND_DIR, "index.html")
 
 
-# ==================== Health & Languages ====================
+# ==================== Health, Capabilities & Languages ====================
 @app.route("/api/health", methods=["GET"])
 def api_health():
     return jsonify(
@@ -106,12 +120,18 @@ def api_health():
             "status": "ok",
             "service": "VOX AI - Kannada Handloom Smart Mirror",
             "languages": list(SUPPORTED_LANGUAGES.keys()),
+            "vton": get_vton_capabilities(),
             "n8n_webhook": os.environ.get(
                 "N8N_WEBHOOK_URL", "http://localhost:5678/webhook/vox-handloom-agent"
             ),
             "privacy_mode": "in_memory_only_zero_image_retention",
         }
     )
+
+
+@app.route("/api/vton/status", methods=["GET"])
+def api_vton_status():
+    return jsonify(get_vton_capabilities())
 
 
 @app.route("/api/languages", methods=["GET"])
@@ -124,7 +144,18 @@ def api_languages():
 def api_catalogue():
     if request.method == "GET":
         q = request.args.get("q", "").strip()
-        items = search_catalogue(q) if q else list_catalogue(active_only=True)
+        category = request.args.get("category", "").strip()
+        occasion = request.args.get("occasion", "").strip()
+        in_stock_only = request.args.get("in_stock", "").lower() in ("1", "true", "yes")
+        if q or category or occasion or in_stock_only:
+            items = search_catalogue(
+                q,
+                category=category,
+                occasion=occasion,
+                in_stock_only=in_stock_only,
+            )
+        else:
+            items = list_catalogue(active_only=True)
         return jsonify({"items": items, "count": len(items)})
 
     body = request.get_json(silent=True) or {}
@@ -180,13 +211,23 @@ def api_orchestrate():
     garment_name = (body.get("garment_name") or "").strip()
     body_landmarks = body.get("body_landmarks")
     clothes_mask_base64 = body.get("clothes_mask_base64")
+    arm_mask_base64 = body.get("arm_mask_base64")
+    segmentation_mask_base64 = body.get("segmentation_mask_base64")
 
-    detected_lang = current_lang if strict_lang and not any("\u0900" <= c <= "\u0D7F" for c in query) else detect_language(query, current_lang=current_lang)
+    lang_switch = parse_language_switch_command(query)
+    if lang_switch:
+        detected_lang = lang_switch
+    elif strict_lang and not any("\u0900" <= c <= "\u0D7F" for c in query):
+        detected_lang = current_lang
+    else:
+        detected_lang = detect_language(query, current_lang=current_lang)
+
     intent_info = classify_intent(query, intent_hint=intent_hint, has_image=bool(image_base64))
     intent = intent_info["intent"]
     sentiment_info = analyze_sentiment(query)
 
     catalogue = list_catalogue(active_only=True)
+    scan_match = None
     if garment_image_base64 and (not catalogue_id or catalogue_id == "CUSTOM-UPLOAD"):
         selected_item = {
             "id": "CUSTOM-UPLOAD",
@@ -204,7 +245,7 @@ def api_orchestrate():
         selected_item = _resolve_catalogue_item(catalogue_id, query)
 
     # Privacy check: reject camera capture if consent was not confirmed
-    if intent == "VIRTUAL_TRYON" and image_base64 and not has_consent:
+    if intent in ("VIRTUAL_TRYON", "CATALOGUE_SCAN") and image_base64 and not has_consent:
         lang_cfg = SUPPORTED_LANGUAGES.get(detected_lang, SUPPORTED_LANGUAGES["kn-IN"])
         return jsonify(
             {
@@ -215,6 +256,12 @@ def api_orchestrate():
                 "tts_lang": lang_cfg["tts"],
             }
         ), 200
+
+    # For Catalogue Scan with a camera image, match against live SQLite inventory
+    if intent == "CATALOGUE_SCAN" and image_base64 and has_consent and catalogue:
+        scan_match = match_scanned_image_to_catalogue(image_base64, catalogue, query=query)
+        if scan_match and scan_match.get("item"):
+            selected_item = scan_match["item"]
 
     ACTIVE_SESSIONS[session_id] = {
         "language": detected_lang,
@@ -232,16 +279,22 @@ def api_orchestrate():
         "intent": intent,
         "intent_confidence": intent_info["confidence"],
         "catalogue_item": selected_item,
-        "catalogue_summary": catalogue[:8],
+        "catalogue_summary": catalogue[:12],
         "has_consent": has_consent,
         "image_base64": image_base64 if has_consent else None,
         "garment_image_base64": garment_image_base64,
         "garment_category": garment_category,
+        "garment_name": garment_name,
+        "body_landmarks": body_landmarks,
+        "clothes_mask_base64": clothes_mask_base64,
+        "arm_mask_base64": arm_mask_base64,
+        "segmentation_mask_base64": segmentation_mask_base64,
     }
     n8n_result = _try_n8n_pipeline(n8n_payload)
 
     preview_image_base64 = None
     vton_provider = None
+    vton_warnings = []
 
     if n8n_result:
         reply = n8n_result.get("reply", "")
@@ -251,16 +304,22 @@ def api_orchestrate():
     else:
         pipeline_source = "flask-fallback"
         if intent == "VIRTUAL_TRYON" and image_base64 and has_consent and selected_item:
-            vton_out = run_virtual_tryon(
-                image_base64,
-                selected_item,
-                garment_image_base64=garment_image_base64,
-                garment_category=garment_category,
-                body_landmarks=body_landmarks,
-                clothes_mask_base64=clothes_mask_base64,
-            )
-            preview_image_base64 = vton_out["preview_image_base64"]
-            vton_provider = vton_out["provider"]
+            try:
+                vton_out = run_virtual_tryon(
+                    image_base64,
+                    selected_item,
+                    garment_image_base64=garment_image_base64,
+                    garment_category=selected_item.get("category") or garment_category,
+                    body_landmarks=body_landmarks,
+                    clothes_mask_base64=clothes_mask_base64,
+                    arm_mask_base64=arm_mask_base64,
+                    segmentation_mask_base64=segmentation_mask_base64,
+                )
+                preview_image_base64 = vton_out["preview_image_base64"]
+                vton_provider = vton_out["provider"]
+                vton_warnings = vton_out.get("warnings") or []
+            except Exception as exc:
+                vton_warnings.append(f"Virtual try-on could not process the captured frame: {exc}")
 
         reply = generate_retail_reply(
             query=query,
@@ -277,9 +336,13 @@ def api_orchestrate():
     image_base64 = None
     garment_image_base64 = None
     clothes_mask_base64 = None
+    arm_mask_base64 = None
+    segmentation_mask_base64 = None
     body.pop("image_base64", None)
     body.pop("garment_image_base64", None)
     body.pop("clothes_mask_base64", None)
+    body.pop("arm_mask_base64", None)
+    body.pop("segmentation_mask_base64", None)
 
     latency_ms = int((time.perf_counter() - t0) * 1000)
     log_anonymous_event(
@@ -299,10 +362,17 @@ def api_orchestrate():
             "intent_source": intent_info["source"],
             "sentiment": sentiment_info,
             "language": detected_lang,
+            "switched_language": lang_switch,
             "tts_lang": tts_lang,
             "catalogue_item": selected_item,
+            "scan_match": (
+                {"confidence": scan_match.get("confidence"), "method": scan_match.get("method")}
+                if scan_match
+                else None
+            ),
             "preview_image_base64": preview_image_base64,
             "vton_provider": vton_provider,
+            "vton_warnings": vton_warnings,
             "pipeline_source": pipeline_source,
             "latency_ms": latency_ms,
             "image_erased": True,
@@ -351,15 +421,29 @@ def api_tryon():
         return jsonify({"error": "No catalogue item available."}), 404
 
     body_landmarks = body.get("body_landmarks")
-    result = run_virtual_tryon(
-        image_base64,
-        item,
-        garment_image_base64=garment_image_base64,
-        garment_category=garment_category,
-        body_landmarks=body_landmarks,
-    )
+    clothes_mask_base64 = body.get("clothes_mask_base64")
+    arm_mask_base64 = body.get("arm_mask_base64")
+    segmentation_mask_base64 = body.get("segmentation_mask_base64")
+    try:
+        result = run_virtual_tryon(
+            image_base64,
+            item,
+            garment_image_base64=garment_image_base64,
+            garment_category=item.get("category") or garment_category,
+            body_landmarks=body_landmarks,
+            clothes_mask_base64=clothes_mask_base64,
+            arm_mask_base64=arm_mask_base64,
+            segmentation_mask_base64=segmentation_mask_base64,
+        )
+    except Exception as exc:
+        image_base64 = None
+        garment_image_base64 = None
+        return jsonify({"error": f"Invalid image or VTON processing failure: {exc}"}), 400
     image_base64 = None
     garment_image_base64 = None
+    clothes_mask_base64 = None
+    arm_mask_base64 = None
+    segmentation_mask_base64 = None
 
     if request.path == "/api/tryon":
         log_anonymous_event(
@@ -397,16 +481,25 @@ def api_n8n_catalogue_lookup():
     query = (body.get("query") or "").strip()
     catalogue_id = body.get("catalogue_id")
     language = body.get("language", "kn-IN")
-    item = _resolve_catalogue_item(catalogue_id, query)
+    has_consent = bool(body.get("has_consent", False))
+    image_base64 = body.get("image_base64") if has_consent else None
     catalogue = list_catalogue(active_only=True)
+    if image_base64 and catalogue:
+        scan_match = match_scanned_image_to_catalogue(image_base64, catalogue, query=query)
+        item = (scan_match or {}).get("item") or _resolve_catalogue_item(catalogue_id, query)
+    else:
+        item = _resolve_catalogue_item(catalogue_id, query)
     reply = generate_retail_reply(
         query=query or "Tell me about this saree, weave, and cluster story.",
         intent="CATALOGUE_SCAN",
         language=language,
         catalogue=catalogue,
         selected_item=item,
+        image_base64=image_base64,
     )
-    return jsonify({"reply": reply, "catalogue_item": item})
+    image_base64 = None
+    body.pop("image_base64", None)
+    return jsonify({"reply": reply, "catalogue_item": item, "image_erased": True})
 
 
 # ==================== Speech: ASR & TTS (8 Languages) ====================
@@ -432,7 +525,7 @@ def api_tts():
     if request.method == "OPTIONS":
         return "", 200
 
-    text = (request.args.get("text") or request.args.get("q") or "").strip()[:240]
+    text = (request.args.get("text") or request.args.get("q") or "").strip()[:360]
     lang = (request.args.get("lang") or request.args.get("tl") or "kn").strip()
     if not text:
         return jsonify({"error": "text parameter is required"}), 400

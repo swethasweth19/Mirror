@@ -11,6 +11,10 @@
     "price_inr": 14500,
     "cluster_origin": "Mysuru, Karnataka",
     "cluster_story": "Woven from pure mulberry silk in Mysuru's heritage looms using genuine gold-dipped silver zari threads.",
+    "fabric": "100% Pure Mulberry Silk",
+    "occasion": "Wedding, Bridal, Reception",
+    "in_stock": 1,
+    "stock_qty": 8,
     "drape_prompt": "Traditional Karnataka Mysore silk saree in deep crimson with crisp vertical front pleats, rich antique gold zari border, and flowing pleated pallu over the left shoulder, realistic silk sheen and natural fabric folds.",
     "image_url": "/assets/sarees/mysore_crimson.png"
   },
@@ -26,6 +30,10 @@
     "price_inr": 6800,
     "cluster_origin": "Ilkal, Bagalkot, Karnataka",
     "cluster_story": "Signature Ilkal cotton-silk body joined to a red-and-white Tope Teni pallu using the traditional Kondi loop technique by North Karnataka women weavers.",
+    "fabric": "Cotton-Silk Blend (Kasuti)",
+    "occasion": "Festival, Puja, Cultural",
+    "in_stock": 1,
+    "stock_qty": 12,
     "drape_prompt": "Handwoven Ilkal emerald green saree with distinctive maroon Tope Teni temple-motif pallu, white horizontal stripes on the pallu, subtle Kasuti geometric border embroidery, natural cotton-silk drape and crisp pleats.",
     "image_url": "/assets/sarees/ilkal_emerald.png"
   },
@@ -41,6 +49,10 @@
     "price_inr": 11200,
     "cluster_origin": "Molakalmuru, Chitradurga, Karnataka",
     "cluster_story": "Crafted on three-shuttle pit looms in Chitradurga with interlocking temple motifs (Gopura) and floral Rudraksha borders.",
+    "fabric": "Pure Mulberry Pit-Loom Silk",
+    "occasion": "Wedding, Temple, Festive",
+    "in_stock": 1,
+    "stock_qty": 6,
     "drape_prompt": "Authentic Molakalmuru peacock blue silk saree featuring temple-spire Gopura interlocking border in copper gold, rich woven pallu, neat Nivi-style pleats, natural drape around torso and shoulder.",
     "image_url": "/assets/sarees/molakalmuru_blue.png"
   },
@@ -56,6 +68,10 @@
     "price_inr": 3200,
     "cluster_origin": "Udupi & Dakshina Kannada, Karnataka",
     "cluster_story": "Breathable high-count handloom cotton woven in coastal Karnataka weaver co-operatives, prized for summer comfort and crisp natural drape.",
+    "fabric": "100% Handloom Cotton",
+    "occasion": "Daily Wear, Office, Summer",
+    "in_stock": 1,
+    "stock_qty": 18,
     "drape_prompt": "Breathable Udupi handloom cotton saree in warm turmeric mustard yellow with minimalist dark indigo contrast border, crisp matte cotton pleats, graceful everyday drape.",
     "image_url": "/assets/sarees/udupi_mustard.png"
   },
@@ -71,6 +87,10 @@
     "price_inr": 7500,
     "cluster_origin": "Doddaballapura, Bengaluru Rural, Karnataka",
     "cluster_story": "Produced in Bengaluru North's historic silk weaving belt of Doddaballapura, combining intricate brocade buttas with affordable bridal elegance.",
+    "fabric": "Handloom Brocade Silk",
+    "occasion": "Wedding, Sangeet, Party",
+    "in_stock": 1,
+    "stock_qty": 9,
     "drape_prompt": "Vibrant Rani magenta silk saree from Doddaballapura with delicate silver-gold zari floral buttas across the body, ornate woven brocade pallu, sharp pleats and realistic silk drape.",
     "image_url": "/assets/sarees/doddaballapura_magenta.png"
   },
@@ -86,6 +106,10 @@
     "price_inr": 2650,
     "cluster_origin": "Guledgudda, Bagalkot, Karnataka",
     "cluster_story": "Traditional Guledgudda Khana handloom fabric featuring geometric Chikki and Gopura patterns tailored into contemporary ethnic wear.",
+    "fabric": "Khana Cotton-Silk Weave",
+    "occasion": "Casual, Festive, Ethnic",
+    "in_stock": 1,
+    "stock_qty": 10,
     "drape_prompt": "Traditional Karnataka Guledgudda Khana terracotta rust handloom ethnic jacket over ivory cotton kurta, geometric black and gold woven motif border, natural tailored fit.",
     "image_url": "/assets/sarees/guledgudda_khana.png"
   }

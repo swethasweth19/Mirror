@@ -34,7 +34,7 @@
     }
     h1 { font-size: 22px; color: var(--gold); }
     .sub { font-size: 13px; color: var(--muted); }
-    .header-actions { display: flex; gap: 10px; }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .btn {
       padding: 8px 14px;
       border-radius: 8px;
@@ -45,6 +45,7 @@
       cursor: pointer;
       text-decoration: none;
     }
+    .btn.sm { padding: 4px 10px; font-size: 12px; }
     .btn.gold { background: var(--gold); color: #111; border-color: var(--gold); font-weight: 700; }
     .btn.danger { border-color: rgba(255, 100, 100, 0.4); color: #ff9c9c; }
     .kpi-grid {
@@ -72,6 +73,7 @@
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 14px;
       padding: 18px;
+      margin-bottom: 20px;
     }
     .panel h2 { font-size: 16px; color: var(--cyan); margin-bottom: 12px; }
     .bar-row { margin-bottom: 10px; }
@@ -93,14 +95,34 @@
       color: #fff;
       font-size: 13px;
     }
-    textarea { min-height: 68px; resize: vertical; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+    textarea { min-height: 64px; resize: vertical; }
+    .table-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toolbar-inputs { display: flex; gap: 10px; flex-wrap: wrap; }
+    .toolbar-inputs input, .toolbar-inputs select { width: auto; min-width: 180px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); vertical-align: middle; }
     th { color: var(--gold); font-weight: 600; }
+    .prod-thumb { width: 44px; height: 56px; object-fit: cover; border-radius: 6px; background: #fff; border: 1px solid rgba(255,255,255,0.2); }
+    .stock-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .stock-pill.in { background: rgba(74, 222, 128, 0.16); color: #86efac; border: 1px solid rgba(74,222,128,0.4); }
+    .stock-pill.out { background: rgba(248, 113, 113, 0.16); color: #fca5a5; border: 1px solid rgba(248,113,113,0.4); }
     .privacy-note {
       margin-top: 8px;
       font-size: 12px;
       color: #9bf5cb;
+    }
+    .preview-thumb-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 6px;
     }
   </style>
 </head>
@@ -150,12 +172,12 @@
     </div>
   </section>
 
-  <section class="panel" style="margin-bottom: 24px;">
-    <h2>Add / Update Catalogue Saree or Garment (ಕ್ಯಾಟಲಾಗ್ ಸೇರಿಸಿ)</h2>
+  <section class="panel">
+    <h2 id="form-heading">Add / Update Catalogue Saree or Garment (ಕ್ಯಾಟಲಾಗ್ ಸೇರಿಸಿ)</h2>
     <form id="catalogue-form" onsubmit="saveCatalogueItem(event)">
       <div class="form-grid">
         <div>
-          <label>SKU / ID (optional)</label>
+          <label>SKU / ID (auto-generated if blank)</label>
           <input id="f-id" placeholder="e.g. SAREE-ILK-010" />
         </div>
         <div>
@@ -171,6 +193,10 @@
           <input id="f-weave" required placeholder="e.g. Ilkal Handloom (GI Tagged)" />
         </div>
         <div>
+          <label>Fabric / Material</label>
+          <input id="f-fabric" placeholder="e.g. Pure Mulberry Silk / Handloom Cotton" />
+        </div>
+        <div>
           <label>Category</label>
           <select id="f-category">
             <option value="Saree">Saree</option>
@@ -178,6 +204,10 @@
             <option value="Dupatta">Dupatta</option>
             <option value="Silk Stole">Silk Stole</option>
           </select>
+        </div>
+        <div>
+          <label>Occasion Tags</label>
+          <input id="f-occasion" placeholder="e.g. Wedding, Festive, Daily" />
         </div>
         <div>
           <label>Color Description</label>
@@ -196,42 +226,89 @@
           <input id="f-price" type="number" min="0" required placeholder="6500" />
         </div>
         <div>
+          <label>Stock Quantity</label>
+          <input id="f-stock-qty" type="number" min="0" value="5" />
+        </div>
+        <div>
+          <label>Availability</label>
+          <select id="f-in-stock">
+            <option value="1">In Stock</option>
+            <option value="0">Out of Stock</option>
+          </select>
+        </div>
+        <div>
           <label>Weaver Cluster Origin</label>
           <input id="f-origin" placeholder="e.g. Doddaballapura, Karnataka" />
         </div>
         <div>
-          <label>Upload Saree / Dress Photo (optional)</label>
+          <label>Upload Saree / Dress Photo</label>
           <input id="f-photo" type="file" accept="image/*" />
+          <div class="preview-thumb-box" id="f-photo-preview-box" style="display:none;">
+            <img id="f-photo-preview" class="prod-thumb" alt="Product preview" />
+            <span style="font-size:11px;color:#9aa5b5;">Image ready</span>
+          </div>
         </div>
       </div>
       <div style="margin-top: 10px;">
-        <label>Weaver Cluster Story (heritage note read to shoppers)</label>
-        <textarea id="f-story" placeholder="Describe loom craft, GI tag, or weaver co-operative story..."></textarea>
+        <label>Description &amp; Weaver Cluster Story (read to shoppers)</label>
+        <textarea id="f-story" placeholder="Describe loom craft, GI tag, fabric care, or weaver co-operative story..."></textarea>
       </div>
       <div style="margin-top: 10px;">
         <label>Saree Drape Prompt (optional — auto-generated for pleats/pallu/border if left blank)</label>
         <textarea id="f-drape" placeholder="Describe pleats, pallu, zari border, and drape style for VTON..."></textarea>
       </div>
-      <div style="margin-top: 12px;">
-        <button type="submit" class="btn gold">＋ Save to Shop Catalogue</button>
+      <div style="margin-top: 12px; display:flex; gap:10px;">
+        <button type="submit" class="btn gold" id="save-item-btn">＋ Save to Shop Catalogue</button>
+        <button type="button" class="btn" id="cancel-edit-btn" style="display:none;" onclick="cancelEdit()">Cancel Edit</button>
       </div>
     </form>
   </section>
 
   <section class="panel">
-    <h2>Active Shop Catalogue</h2>
+    <div class="table-toolbar">
+      <h2 style="margin-bottom:0;">Active Shop Catalogue</h2>
+      <div class="toolbar-inputs">
+        <input id="portal-search" placeholder="Search saree, weave, color..." oninput="renderCatalogueTable()" />
+        <select id="portal-cat-filter" onchange="renderCatalogueTable()">
+          <option value="all">All Categories</option>
+          <option value="Saree">Saree</option>
+          <option value="Handloom Garment">Handloom Garment</option>
+          <option value="Dupatta">Dupatta</option>
+          <option value="Silk Stole">Silk Stole</option>
+        </select>
+      </div>
+    </div>
     <table>
       <thead>
         <tr>
+          <th>Photo</th>
           <th>ID</th>
           <th>Name (EN / KN)</th>
-          <th>Weave</th>
-          <th>Cluster</th>
+          <th>Weave &amp; Fabric</th>
+          <th>Occasion</th>
           <th>Price (₹)</th>
+          <th>Stock</th>
           <th>Action</th>
         </tr>
       </thead>
       <tbody id="catalogue-table-body"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Recent Anonymous Customer Interactions</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Item</th>
+          <th>Intent</th>
+          <th>Language</th>
+          <th>Latency</th>
+          <th>Timestamp</th>
+        </tr>
+      </thead>
+      <tbody id="recent-events-body"></tbody>
     </table>
   </section>
 

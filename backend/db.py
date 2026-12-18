@@ -12,6 +12,7 @@ Stores:
 import json
 import os
 import sqlite3
+import tempfile
 import uuid
 from datetime import datetime, timezone
 
@@ -20,9 +21,9 @@ SEED_PATH = os.path.join(BASE_DIR, "data", "seed_catalogue.json")
 
 
 def get_db_path() -> str:
-    """Use persistent data/voxai.db locally, or /tmp/voxai.db on read-only serverless hosts."""
+    """Use persistent data/voxai.db locally, or OS temp dir on read-only serverless hosts."""
     if os.environ.get("VERCEL") or os.environ.get("VOX_EPHEMERAL_DB"):
-        return "/tmp/voxai.db"
+        return os.path.join(tempfile.gettempdir(), "voxai.db")
     data_dir = os.path.join(BASE_DIR, "data")
     os.makedirs(data_dir, exist_ok=True)
     return os.path.join(data_dir, "voxai.db")
@@ -53,6 +54,10 @@ def init_db() -> None:
                 price_inr INTEGER NOT NULL DEFAULT 0,
                 cluster_origin TEXT DEFAULT '',
                 cluster_story TEXT DEFAULT '',
+                fabric TEXT DEFAULT '',
+                occasion TEXT DEFAULT 'Wedding, Festive',
+                in_stock INTEGER NOT NULL DEFAULT 1,
+                stock_qty INTEGER NOT NULL DEFAULT 5,
                 drape_prompt TEXT DEFAULT '',
                 image_url TEXT DEFAULT '',
                 active INTEGER NOT NULL DEFAULT 1,
@@ -73,25 +78,39 @@ def init_db() -> None:
             )
             """
         )
-        # Safe migration for existing SQLite databases created before sentiment column
+        # Safe migrations for existing SQLite databases
+        cat_cols = [r[1] for r in cur.execute("PRAGMA table_info(catalogue)").fetchall()]
+        if "fabric" not in cat_cols:
+            cur.execute("ALTER TABLE catalogue ADD COLUMN fabric TEXT DEFAULT ''")
+        if "occasion" not in cat_cols:
+            cur.execute("ALTER TABLE catalogue ADD COLUMN occasion TEXT DEFAULT ''")
+        if "in_stock" not in cat_cols:
+            cur.execute("ALTER TABLE catalogue ADD COLUMN in_stock INTEGER NOT NULL DEFAULT 1")
+        if "stock_qty" not in cat_cols:
+            cur.execute("ALTER TABLE catalogue ADD COLUMN stock_qty INTEGER NOT NULL DEFAULT 5")
+
         cols = [r[1] for r in cur.execute("PRAGMA table_info(analytics)").fetchall()]
         if "sentiment" not in cols:
             cur.execute("ALTER TABLE analytics ADD COLUMN sentiment TEXT DEFAULT 'NEUTRAL'")
         conn.commit()
 
-        count = cur.execute("SELECT COUNT(*) FROM catalogue").fetchone()[0]
-        if count == 0 and os.path.exists(SEED_PATH):
+        seed_items = []
+        if os.path.exists(SEED_PATH):
             with open(SEED_PATH, "r", encoding="utf-8") as f:
-                items = json.load(f)
+                seed_items = json.load(f)
+
+        count = cur.execute("SELECT COUNT(*) FROM catalogue").fetchone()[0]
+        if count == 0 and seed_items:
             now = datetime.now(timezone.utc).isoformat()
-            for item in items:
+            for item in seed_items:
                 cur.execute(
                     """
                     INSERT OR IGNORE INTO catalogue (
                         id, name, name_kn, category, weave_type, color,
                         primary_hex, accent_hex, price_inr, cluster_origin,
-                        cluster_story, drape_prompt, image_url, active, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                        cluster_story, fabric, occasion, in_stock, stock_qty,
+                        drape_prompt, image_url, active, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                     """,
                     (
                         item["id"],
@@ -105,9 +124,32 @@ def init_db() -> None:
                         int(item.get("price_inr", 0)),
                         item.get("cluster_origin", ""),
                         item.get("cluster_story", ""),
+                        item.get("fabric", ""),
+                        item.get("occasion", "Wedding, Festive"),
+                        int(item.get("in_stock", 1)),
+                        int(item.get("stock_qty", 5)),
                         item.get("drape_prompt", ""),
                         item.get("image_url", ""),
                         now,
+                    ),
+                )
+            conn.commit()
+        elif seed_items:
+            # Backfill fabric/occasion/stock_qty metadata on existing seeded items when blank or generic default
+            for item in seed_items:
+                cur.execute(
+                    """
+                    UPDATE catalogue
+                    SET fabric = CASE WHEN COALESCE(fabric, '') = '' THEN ? ELSE fabric END,
+                        occasion = CASE WHEN COALESCE(occasion, '') IN ('', 'Wedding, Festive') THEN ? ELSE occasion END,
+                        stock_qty = CASE WHEN stock_qty = 5 THEN ? ELSE stock_qty END
+                    WHERE id = ?
+                    """,
+                    (
+                        item.get("fabric", ""),
+                        item.get("occasion", "Wedding, Festive"),
+                        int(item.get("stock_qty", 5)),
+                        item["id"],
                     ),
                 )
             conn.commit()
@@ -141,11 +183,32 @@ def get_catalogue_item(item_id: str) -> dict | None:
         conn.close()
 
 
-def search_catalogue(query: str) -> list[dict]:
-    """Match spoken/typed weave, color, cluster, or ID against active catalogue."""
+def search_catalogue(
+    query: str,
+    category: str = "",
+    occasion: str = "",
+    in_stock_only: bool = False,
+) -> list[dict]:
+    """Match spoken/typed weave, color, fabric, occasion, cluster, or ID against active catalogue."""
     items = list_catalogue(active_only=True)
+    if category and category.lower() != "all":
+        cat_l = category.lower()
+        items = [
+            it
+            for it in items
+            if cat_l in (it.get("category") or "").lower()
+            or cat_l in (it.get("fabric") or "").lower()
+            or cat_l in (it.get("weave_type") or "").lower()
+        ]
+    if occasion:
+        occ_l = occasion.lower()
+        items = [it for it in items if occ_l in (it.get("occasion") or "").lower()]
+    if in_stock_only:
+        items = [it for it in items if int(it.get("in_stock", 1)) == 1]
+
     if not query:
-        return items[:3]
+        return items if (category or occasion or in_stock_only) else items[:3]
+
     q = query.lower().strip()
     scored = []
     for item in items:
@@ -156,7 +219,10 @@ def search_catalogue(query: str) -> list[dict]:
                 item.get("name_kn", ""),
                 item.get("weave_type", ""),
                 item.get("color", ""),
+                item.get("fabric", ""),
+                item.get("occasion", ""),
                 item.get("cluster_origin", ""),
+                item.get("cluster_story", ""),
                 item.get("category", ""),
             ]
         ).lower()
@@ -164,14 +230,14 @@ def search_catalogue(query: str) -> list[dict]:
         for token in q.replace(",", " ").split():
             if len(token) >= 2 and token in haystack:
                 score += 1
-        # Helpful Kannada/English keyword aliases for common weaves
+        # Multilingual & Romanized keyword aliases for weaves, colors, fabrics & occasions
         aliases = {
-            "mysore": ["ಮೈಸೂರು", "mysuru", "crimson", "ಕೆಂಪು", "red"],
-            "ilkal": ["ಇಳಕಲ್", "kasuti", "ಕಸೂತಿ", "green", "ಹಸಿರು"],
-            "molakalmuru": ["ಮೊಳಕಾಲ್ಮೂರು", "temple", "blue", "ನೀಲಿ"],
-            "udupi": ["ಉಡುಪಿ", "cotton", "ಹತ್ತಿ", "yellow", "mustard", "ಹಳದಿ"],
-            "doddaballapura": ["ದೊಡ್ಡಬಳ್ಳಾಪುರ", "pink", "magenta", "ಗುಲಾಬಿ"],
-            "guledgudda": ["ಗುಳೇದಗುಡ್ಡ", "khana", "ಖಣ", "jacket", "kurta"],
+            "mysore": ["ಮೈಸೂರು", "mysuru", "crimson", "red", "ಕೆಂಪು", "लाल", "எருப்பு", "ఎరుపు", "bridal", "gold"],
+            "ilkal": ["ಇಳಕಲ್", "kasuti", "ಕಸೂತಿ", "green", "ಹಸಿರು", "हरा", "పచ్చ", "பச்சை", "emerald", "tope"],
+            "molakalmuru": ["ಮೊಳಕಾಲ್ಮೂರು", "temple", "blue", "ನೀಲಿ", "नीला", "నీలం", "நீலம்", "gopura", "peacock"],
+            "udupi": ["ಉಡುಪಿ", "cotton", "ಹತ್ತಿ", "सूती", "yellow", "mustard", "ಹಳದಿ", "पीला", "daily", "office", "summer"],
+            "doddaballapura": ["ದೊಡ್ಡಬಳ್ಳಾಪುರ", "pink", "magenta", "ಗುಲಾಬಿ", "गुलाबी", "brocade", "sangeet", "party"],
+            "guledgudda": ["ಗುಳೇದಗುಡ್ಡ", "khana", "ಖಣ", "jacket", "kurta", "rust", "terracotta", "casual"],
         }
         for key, words in aliases.items():
             if key in haystack and any(w in q for w in words):
@@ -200,6 +266,11 @@ def upsert_catalogue_item(payload: dict) -> dict:
             "natural drape and fabric sheen."
         )
 
+    fabric = (payload.get("fabric") or weave_type).strip()
+    occasion = (payload.get("occasion") or "Wedding, Festive").strip()
+    in_stock = 1 if payload.get("in_stock", 1) in (1, True, "1", "true", "True") else 0
+    stock_qty = int(payload.get("stock_qty") if payload.get("stock_qty") is not None else 5)
+
     conn = get_connection()
     try:
         existing = conn.execute("SELECT id FROM catalogue WHERE id = ?", (item_id,)).fetchone()
@@ -209,7 +280,8 @@ def upsert_catalogue_item(payload: dict) -> dict:
                 UPDATE catalogue
                 SET name=?, name_kn=?, category=?, weave_type=?, color=?,
                     primary_hex=?, accent_hex=?, price_inr=?, cluster_origin=?,
-                    cluster_story=?, drape_prompt=?, image_url=?, active=1
+                    cluster_story=?, fabric=?, occasion=?, in_stock=?, stock_qty=?,
+                    drape_prompt=?, image_url=?, active=1
                 WHERE id=?
                 """,
                 (
@@ -223,6 +295,10 @@ def upsert_catalogue_item(payload: dict) -> dict:
                     int(payload.get("price_inr") or 0),
                     payload.get("cluster_origin", ""),
                     payload.get("cluster_story", ""),
+                    fabric,
+                    occasion,
+                    in_stock,
+                    stock_qty,
                     drape_prompt,
                     payload.get("image_url", ""),
                     item_id,
@@ -234,8 +310,9 @@ def upsert_catalogue_item(payload: dict) -> dict:
                 INSERT INTO catalogue (
                     id, name, name_kn, category, weave_type, color,
                     primary_hex, accent_hex, price_inr, cluster_origin,
-                    cluster_story, drape_prompt, image_url, active, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    cluster_story, fabric, occasion, in_stock, stock_qty,
+                    drape_prompt, image_url, active, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 """,
                 (
                     item_id,
@@ -249,6 +326,10 @@ def upsert_catalogue_item(payload: dict) -> dict:
                     int(payload.get("price_inr") or 0),
                     payload.get("cluster_origin", ""),
                     payload.get("cluster_story", ""),
+                    fabric,
+                    occasion,
+                    in_stock,
+                    stock_qty,
                     drape_prompt,
                     payload.get("image_url", ""),
                     now,

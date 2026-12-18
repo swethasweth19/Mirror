@@ -11,6 +11,7 @@ Routes queries into the 4 Layer-3 n8n branches:
 
 import os
 import re
+import time
 import requests
 
 SUPPORTED_LANGUAGES = {
@@ -43,7 +44,7 @@ SUPPORTED_LANGUAGES = {
         "native": "தமிழ்",
         "tts": "ta",
         "whisper": "ta",
-        "greeting": "வணக்கம்! நான் வோக்ஸ் AI ஸ்மார்ட் மிரர். இன்று எந்த சேலையை முயற்சி செய்ய விரும்புகிறீர்கள்?",
+        "greeting": "வணக்கம்! நான் வோக்ஸ் AI ஸ்மார்ட் மिरர். இன்று எந்த சேலையை முயற்சி செய்ய விரும்புகிறீர்கள்?",
         "consent_prompt": "விர்ச்சுவல் ட்ரை-ஆனுக்காக உங்கள் புகைப்படத்தை தற்காலிகமாக ஸ்கேன் செய்யலாமா? அமர்வு முடிந்ததும் உடனே நீக்கப்படும்.",
     },
     "ml-IN": {
@@ -80,31 +81,41 @@ SUPPORTED_LANGUAGES = {
     },
 }
 
+# Note: Do NOT put generic retail words like "saree" or "silk" into a single language's hints;
+# keep only genuinely language-specific Romanized tokens so English & code-mixed queries work cleanly.
 ROMANIZED_LANG_HINTS = {
     "kn-IN": [
         "nange", "nanage", "hege", "eshtu", "torsi", "torisi", "hakolli", "nodona",
-        "beeku", "beku", "seere", "sire", "reshme", "kannada", "chennagide", "yaavudu",
-        "chennagirutta", "madbeku", "mele", "ee",
+        "beeku", "beku", "seere", "sire", "reshme", "chennagide", "yaavudu",
+        "chennagirutta", "madbeku", "mele", "ee", "namaskara", "kodu", "heli",
     ],
     "te-IN": [
         "naaku", "ela", "entha", "chupinchu", "cheera", "pattucheera", "bagundi",
-        "telugu", "vesukoni", "choodali",
+        "vesukoni", "choodali", "kavali", "cheppandi", "namaskaram",
     ],
     "hi-IN": [
-        "mujhe", "kaise", "kitna", "dikhao", "pehna", "pehen", "saree", "lag", "rahi",
-        "hindi", "batao", "chahiye",
+        "mujhe", "kaise", "kitna", "dikhao", "pehna", "pehen", "lag", "rahi",
+        "batao", "chahiye", "kaunsi", "kaisi", "saadi", "namaste", "achha",
     ],
     "ta-IN": [
-        "enakku", "eppadi", "evvalavu", "kaattu", "pudavai", "pattu", "nalla", "tamil",
+        "enakku", "eppadi", "evvalavu", "kaattu", "pudavai", "pattu", "nalla",
+        "venum", "sollunga", "vanakkam", "irukku",
     ],
     "ml-IN": [
-        "enikku", "engane", "ethra", "kanikku", "sari", "malayalam", "nannayi",
+        "enikku", "engane", "ethra", "kanikku", "nannayi", "venam", "undo",
+        "parayoo", "namaskaram",
     ],
     "mr-IN": [
-        "mala", "kasa", "kashi", "kiti", "dakhva", "sadi", "paithani", "marathi", "chhan",
+        "mala", "kasa", "kashi", "kiti", "dakhva", "sadi", "chhan", "pahije",
+        "kuthli", "aahe",
     ],
     "bn-IN": [
-        "amar", "kemon", "koto", "dekhao", "shari", "tant", "bengali", "bangla", "bhalo",
+        "amar", "kemon", "koto", "dekhao", "shari", "bhalo", "chai", "kothakar",
+        "nomoshkar", "achen",
+    ],
+    "en-IN": [
+        "what", "which", "where", "price", "cost", "show", "suggest", "recommend",
+        "wedding", "wear", "match", "blouse", "available", "cotton", "please",
     ],
 }
 
@@ -112,6 +123,57 @@ MARATHI_DEVANAGARI_HINTS = (
     "साडी", "साडीची", "किंमत", "दाखवा", "कशी", "दिसेल", "माझ्यावर",
     "कोणती", "कोणत्या", "पैठणी", "मराठी", "हातमाग", "मला", "आहे",
 )
+
+LANGUAGE_ALIASES = {
+    "kn-IN": ("kannada", "kannad", "ಕನ್ನಡ"),
+    "te-IN": ("telugu", "thelungu", "తెలుగు"),
+    "hi-IN": ("hindi", "hindhi", "हिन्दी", "हिंदी"),
+    "ta-IN": ("tamil", "tamizh", "thamil", "தமிழ்"),
+    "ml-IN": ("malayalam", "മലയാളം"),
+    "mr-IN": ("marathi", "मराठी"),
+    "bn-IN": ("bengali", "bangla", "বাংলা"),
+    "en-IN": ("english", "ಇಂಗ್ಲಿಷ್", "अंग्रेजी"),
+}
+
+
+def parse_language_switch_command(text: str) -> str | None:
+    """
+    Detect explicit language-switch commands (e.g. 'Switch to Tamil', 'Speak in Kannada',
+    'हिंदी में बात करो', or bare 'Kannada' / 'ಕನ್ನಡ'), while NOT triggering on fabric
+    questions like 'Show me Bengali Tant sarees'.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    q = raw.lower()
+
+    has_switch_cue = bool(
+        re.search(
+            r"\b(switch|change|set|use|talk|speak|reply|answer|language|lang|bhasha|bhashe|mein|maathadi|matadi|heli|matladu|pesu|bolo|bolun|parayoo|bola)\b",
+            q,
+        )
+        or any(
+            w in raw
+            for w in (
+                "ಭಾಷೆ", "ಮಾತಾಡಿ", "ಹೇಳಿ", "ಬದಲಿಸಿ", "भाषा", "बोलो", "बदलें",
+                "భాష", "మాట్లాడు", "மொழி", "பேசு", "ഭാഷ", "मराठीत", "বাংলায়",
+            )
+        )
+    )
+    # Bare 1-2 word language utterance (e.g., "Kannada", "English please", "தமிழ்")
+    is_short_bare = len(q.split()) <= 2
+
+    if not (has_switch_cue or is_short_bare):
+        return None
+
+    for code, aliases in LANGUAGE_ALIASES.items():
+        for alias in aliases:
+            if any("\u0900" <= c <= "\u0D7F" for c in alias):
+                if alias in raw:
+                    return code
+            elif re.search(rf"\b{re.escape(alias)}\b", q):
+                return code
+    return None
 
 
 def detect_language(text: str, current_lang: str = "kn-IN") -> str:
@@ -163,22 +225,23 @@ TRYON_KEYWORDS = [
 
 STYLING_KEYWORDS = [
     "style", "styling", "match", "matching", "blouse", "jewellery", "jewelry",
-    "occasion", "wedding", "festival", "recommend", "suit me", "which color",
-    "advice", "outfit", "look good", "pallu", "draping",
-    "ಬ್ಲೌಸ್", "ಆಭರಣ", "ಮದುವೆ", "ಹಬ್ಬ", "ಚೆನ್ನಾಗಿ", "ಸಲಹೆ", "ಒಪ್ಪುತ್ತದೆಯೇ",
-    "ब्लाउज", "ज्वेलरी", "शादी", "त्योहार", "सलाह", "सूट",
-    "బ్లౌజ్", "నగలు", "పెళ్ళి", "సలహా",
-    "ஜாக்கெட்", "நகை", "கல்யாணம்", "ஆலோசனை",
-    "ബ്ലൗസ്", "ആഭരണം", "കല്യാണം",
-    "ब्लाऊज", "दागिने", "लग्न",
-    "ব্লাউজ", "গয়না", "বিয়ে",
+    "occasion", "wedding", "festival", "festive", "party", "recommend", "suggest",
+    "suit me", "which color", "advice", "outfit", "look good", "pallu", "draping",
+    "accessories", "earrings", "bangles",
+    "ಬ್ಲೌಸ್", "ಆಭರಣ", "ಮದುವೆ", "ಹಬ್ಬ", "ಚೆನ್ನಾಗಿ", "ಸಲಹೆ", "ಒಪ್ಪುತ್ತದೆಯೇ", "ಹೊಂದಿಕೊಳ್ಳುವ",
+    "ब्लाउज", "ज्वेलरी", "शादी", "त्योहार", "सलाह", "सूट", "गहने",
+    "బ్లౌజ్", "నగలు", "పెళ్ళి", "సలహా", "పండుగ",
+    "ஜாக்கெட்", "நகை", "கல்யாணம்", "ஆலோசனை", "திருவிழா",
+    "ബ്ലൗസ്", "ആഭരണം", "കല്യാണം", "ഉത്സവം",
+    "ब्लाऊज", "दागिने", "लग्न", "सण",
+    "ব্লাউজ", "গয়না", "বিয়ে", "উৎসব",
 ]
 
 SCAN_KEYWORDS = [
     "what is this", "which saree", "identify", "scan", "tell me about this",
     "weave", "fabric", "cluster", "origin", "handloom", "gi tag", "where was it woven",
     "ಇದು ಯಾವುದು", "ಯಾವ ಸೀರೆ", "ಯಾವ ನೇಯ್ಗೆ", "ನೇಯ್ಗೆಯ", "ಸ್ಕ್ಯಾನ್", "ಮಾಹಿತಿ", "ಎಲ್ಲಿಂದ", "ವಿಶೇಷತೆ", "ಟ್ಯಾಗ್",
-    "यह क्या है", "कौन सी साड़ी", "पहचानो", "कहाँ की है", "हैंडलूम", "क्लस्टर",
+    "यह क्या है", "कौन सी साड़ी", "पहचानो", "कहाँ की है", "हैंडलूम", "क्लस्टर", "स्कैन",
     "ఇది ఏమిటి", "ఏ చీర", "ఎక్కడిది", "చేనేత", "ప్రాంతపు",
     "இது என்ன", "எந்த சேலை", "நெசவு",
     "ഇത് എന്താണ്", "ഏത് സാരി", "നെയ്ത്ത്",
@@ -186,21 +249,25 @@ SCAN_KEYWORDS = [
     "এটা কী", "কোন শাড়ি", "তাঁত", "ক্লাস্টারের",
 ]
 
+_INTENT_SERVER_DOWN_UNTIL = 0.0
+
 
 def classify_intent(text: str, intent_hint: str | None = None, has_image: bool = False) -> dict:
     """
     Classify user utterance into one of the 4 retail mirror intents.
-    Uses local MuRIL/IndicBERT microservice if INTENT_CLASSIFIER_URL responds,
-    otherwise falls back to fast multilingual heuristic scoring.
+    Uses local MuRIL/IndicBERT microservice if INTENT_CLASSIFIER_URL responds
+    (with 60s failure backoff so offline setups incur zero latency penalty),
+    otherwise uses multilingual heuristic scoring.
     """
+    global _INTENT_SERVER_DOWN_UNTIL
     valid_intents = {"VIRTUAL_TRYON", "STYLING_ADVISOR", "CATALOGUE_SCAN", "SALES_ASSISTANT"}
     if intent_hint and intent_hint.upper() in valid_intents:
         return {"intent": intent_hint.upper(), "confidence": 1.0, "source": "hint"}
 
     model_url = os.environ.get("INTENT_CLASSIFIER_URL", "").strip()
-    if model_url and text.strip():
+    if model_url and text.strip() and time.monotonic() > _INTENT_SERVER_DOWN_UNTIL:
         try:
-            resp = requests.post(model_url, json={"text": text}, timeout=1.2)
+            resp = requests.post(model_url, json={"text": text}, timeout=0.45)
             if resp.ok:
                 data = resp.json()
                 pred = (data.get("intent") or "").upper()
@@ -211,7 +278,7 @@ def classify_intent(text: str, intent_hint: str | None = None, has_image: bool =
                         "source": data.get("model", "muril-indicbert"),
                     }
         except Exception:
-            pass
+            _INTENT_SERVER_DOWN_UNTIL = time.monotonic() + 60.0
 
     q = (text or "").lower().strip()
     scores = {

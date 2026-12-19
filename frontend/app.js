@@ -424,7 +424,15 @@ const UI_STRINGS = {
   },
 };
 
-let currentLang = "kn-IN";
+const VOICE_STATES = {
+  SLEEPING: "SLEEPING",
+  WAKE_LISTEN: "WAKE_LISTEN",
+  ACTIVE_TURN: "ACTIVE_TURN",
+};
+const VOICE_COOLDOWN_MS = 1500;
+const SUPPORTED_LANG_CODES = ["kn-IN", "te-IN", "hi-IN", "ta-IN", "ml-IN", "mr-IN", "bn-IN", "en-IN"];
+
+let activeLang = "kn-IN";
 let currentPersona = "jarvis";
 
 // Catalogue state
@@ -446,7 +454,7 @@ let lastBeforeFrameBase64 = null;
 let compareMode = false;
 
 // Voice & speech stability state
-let conversationActive = false;
+let voiceState = VOICE_STATES.WAKE_LISTEN;
 let recognition = null;
 let recognitionRunning = false;
 let isProcessing = false;
@@ -456,7 +464,10 @@ let speechCooldownUntil = 0;
 let speakCount = 0;
 let currentTTSAudio = null;
 let restartTimer = null;
+let sleepRearmTimer = null;
 let silenceDebounceTimer = null;
+let activeChatAbortController = null;
+let activeAsrAbortController = null;
 let lastProcessedText = "";
 let lastProcessedTime = 0;
 
@@ -479,8 +490,78 @@ let currentHeadlinesText = "";
 let currentWeatherText = "";
 
 function ui(key) {
-  const dict = UI_STRINGS[currentLang] || UI_STRINGS["en-IN"];
+  const dict = UI_STRINGS[activeLang] || UI_STRINGS["en-IN"];
   return dict[key] !== undefined ? dict[key] : UI_STRINGS["en-IN"][key];
+}
+
+function normalizeTranscript(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function formatWakeStatusLabel() {
+  const base =
+    voiceState === VOICE_STATES.ACTIVE_TURN
+      ? ui("listeningPrompt")
+      : voiceState === VOICE_STATES.SLEEPING
+        ? "💤 SLEEPING • Re-arming..."
+        : ui("wakePrompt");
+  return `${base} [${voiceState} · ${activeLang}]`;
+}
+
+function updateVoiceStatusUI() {
+  const ws = document.getElementById("wake-status");
+  if (ws) ws.innerText = formatWakeStatusLabel();
+  const pulse = document.getElementById("pulseRing");
+  if (pulse) pulse.style.display = voiceState === VOICE_STATES.ACTIVE_TURN ? "block" : "none";
+}
+
+function transitionVoiceState(nextState, reason = "") {
+  if (!VOICE_STATES[nextState]) return;
+  const prev = voiceState;
+  voiceState = nextState;
+  console.info(
+    `[VOX Voice] State: ${prev} -> ${nextState}`,
+    `| reason=${reason || "none"}`,
+    `| activeLang=${activeLang}`,
+    `| persona=${currentPersona}`
+  );
+  updateVoiceStatusUI();
+}
+
+function resetTurnTranscriptBuffers(clearUI = true) {
+  if (silenceDebounceTimer) {
+    clearTimeout(silenceDebounceTimer);
+    silenceDebounceTimer = null;
+  }
+  lastProcessedText = "";
+  lastProcessedTime = 0;
+  if (clearUI) {
+    const tr = document.getElementById("transcript");
+    if (tr) tr.innerText = "";
+  }
+}
+
+function abortPendingVoiceRequests(reason = "barge_in") {
+  if (activeChatAbortController) {
+    try {
+      activeChatAbortController.abort();
+    } catch (_) {}
+    activeChatAbortController = null;
+    console.info("[VOX Barge-In] Aborted pending chat request:", reason);
+  }
+  if (activeAsrAbortController) {
+    try {
+      activeAsrAbortController.abort();
+    } catch (_) {}
+    activeAsrAbortController = null;
+    console.info("[VOX Barge-In] Aborted pending ASR request:", reason);
+  }
+  isProcessing = false;
+  document.getElementById("loading")?.classList.add("hidden");
 }
 
 function escapeHtml(str) {
@@ -526,7 +607,7 @@ async function fetchWeather() {
 window.fetchNews = async function () {
   const box = document.getElementById("news-items");
   try {
-    const res = await fetch(`/api/news?lang=${encodeURIComponent(currentLang)}`);
+    const res = await fetch(`/api/news?lang=${encodeURIComponent(activeLang)}`);
     const data = await res.json();
     const list = data.headlines || [];
     box.innerText = list.join("\n") || "No headlines available.";
@@ -591,7 +672,7 @@ function renderCatalogueStrip() {
     btn.className = "cat-chip" + (isSel ? " selected" : "");
     btn.onclick = () => selectCatalogueItem(item.id, true);
 
-    const displayName = currentLang === "kn-IN" && item.name_kn ? item.name_kn : item.name;
+    const displayName = activeLang === "kn-IN" && item.name_kn ? item.name_kn : item.name;
     const thumbHtml = item.image_url
       ? `<div class="cat-thumb-wrap"><img class="cat-thumb" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(displayName)}" loading="lazy" /></div>`
       : "";
@@ -658,7 +739,7 @@ function updateActiveSareeCard() {
     return;
   }
 
-  const displayName = currentLang === "kn-IN" && item.name_kn ? item.name_kn : item.name;
+  const displayName = activeLang === "kn-IN" && item.name_kn ? item.name_kn : item.name;
   const stockTag = Number(item.in_stock) === 0 ? "Out of stock" : "In stock";
   nameEl.innerText = displayName;
   subEl.innerText = `₹${Number(item.price_inr || 0).toLocaleString("en-IN")} • ${item.weave_type}`;
@@ -1279,7 +1360,7 @@ function applyLanguageUI() {
   document.documentElement.lang = ui("tts");
   document.getElementById("brand-tag").innerText = ui("brandTag");
   document.getElementById("privacy-pill").innerText = ui("privacyPill");
-  document.getElementById("wake-status").innerText = conversationActive ? ui("listeningPrompt") : ui("wakePrompt");
+  updateVoiceStatusUI();
   document.getElementById("loading").innerText = ui("loadingText");
   document.getElementById("tryon-loading-text").innerText = ui("tryonLoading");
   document.getElementById("upload-box-title").innerText = ui("uploadBoxTitle");
@@ -1321,13 +1402,15 @@ function applyLanguageUI() {
   updateClock();
 }
 
-function setLanguage(langCode, speakConfirmation = true) {
-  if (!UI_STRINGS[langCode]) return;
+function setLanguage(langCode, speakConfirmation = true, source = "ui") {
+  if (!SUPPORTED_LANG_CODES.includes(langCode) || !UI_STRINGS[langCode]) return;
+  const prevLang = activeLang;
   stopAllTTS();
-  currentLang = langCode;
+  activeLang = langCode;
+  console.info(`[VOX Lang] activeLang: ${prevLang} -> ${activeLang} (source=${source})`);
 
   document.querySelectorAll(".lang-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.lang === langCode);
+    btn.classList.toggle("active", btn.dataset.lang === activeLang);
   });
 
   applyLanguageUI();
@@ -1335,8 +1418,10 @@ function setLanguage(langCode, speakConfirmation = true) {
 
   if (recognition) {
     safeStop();
-    recognition.lang = currentLang;
-    setTimeout(() => safeStart(200), 200);
+    recognition.lang = activeLang;
+    if (!isSpeaking && !isProcessing && voiceState !== VOICE_STATES.SLEEPING) {
+      safeStart(200);
+    }
   }
 
   if (speakConfirmation) {
@@ -1347,7 +1432,7 @@ function setLanguage(langCode, speakConfirmation = true) {
 }
 
 document.querySelectorAll(".lang-btn").forEach((btn) => {
-  btn.addEventListener("click", () => setLanguage(btn.dataset.lang, true));
+  btn.addEventListener("click", () => setLanguage(btn.dataset.lang, true, "pill"));
 });
 
 // ==================== CONSENT & IN-MEMORY CAMERA CAPTURE ====================
@@ -1432,7 +1517,7 @@ window.clearTryOnPreview = function () {
 };
 
 window.endSessionAndErase = async function () {
-  stopAllTTS();
+  interruptAllVoiceActivity("erase_command");
   clearTryOnPreview();
   clearUploadedGarment();
   hasCameraConsent = false;
@@ -1447,11 +1532,13 @@ window.endSessionAndErase = async function () {
     });
   } catch (_) {}
   setAIResponse(ui("erasedMsg"));
+  enterSleepMode("session_erased", false);
   speakOnce(ui("erasedMsg"));
 };
 
 // ==================== ORCHESTRATION CALLS ====================
 async function sendToVoxBackend(queryText, options = {}) {
+  abortPendingVoiceRequests("new_chat_turn");
   isProcessing = true;
   safeStop();
   const loadingEl = document.getElementById("loading");
@@ -1465,11 +1552,14 @@ async function sendToVoxBackend(queryText, options = {}) {
   const activeId = options.catalogueId || (useCustom ? "CUSTOM-UPLOAD" : selectedItemId);
   const garmentCat = document.getElementById("garment-category-select").value || "Saree";
 
+  const controller = new AbortController();
+  activeChatAbortController = controller;
+
   try {
     const payload = {
       session_id: SESSION_ID,
       query: queryText,
-      language: currentLang,
+      language: activeLang,
       strict_language: true,
       persona: currentPersona === "lisa" ? "Lisa" : "Jarvis",
       catalogue_id: activeId,
@@ -1488,8 +1578,10 @@ async function sendToVoxBackend(queryText, options = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
     const data = await res.json().catch(() => ({}));
+    if (activeChatAbortController === controller) activeChatAbortController = null;
     loadingEl.classList.add("hidden");
     if (tryonSpinner) tryonSpinner.classList.add("hidden");
     isProcessing = false;
@@ -1514,9 +1606,9 @@ async function sendToVoxBackend(queryText, options = {}) {
       return;
     }
 
-    // Sync UI language if spoken utterance switched or used another Indian language
-    if (data.language && UI_STRINGS[data.language] && data.language !== currentLang) {
-      setLanguage(data.language, false);
+    // Only change activeLang when backend detected an explicit language switch command
+    if (data.switched_language && SUPPORTED_LANG_CODES.includes(data.switched_language) && data.switched_language !== activeLang) {
+      setLanguage(data.switched_language, false, "backend_switch");
     }
 
     // Sync catalogue card highlight if backend matched a scanned/spoken saree
@@ -1549,9 +1641,14 @@ async function sendToVoxBackend(queryText, options = {}) {
     setAIResponse(data.reply || "Done.");
     speakOnce(data.reply || "");
   } catch (err) {
+    if (activeChatAbortController === controller) activeChatAbortController = null;
     loadingEl.classList.add("hidden");
     if (tryonSpinner) tryonSpinner.classList.add("hidden");
     isProcessing = false;
+    if (err && err.name === "AbortError") {
+      console.info("[VOX Chat] /api/orchestrate request aborted cleanly.");
+      return;
+    }
     console.error("[VOX Chat] /api/orchestrate request failed:", err);
     setAIResponse(`⚠ Unable to reach VOX AI backend (${err?.message || "network error"}).`);
     safeStart(400);
@@ -1710,7 +1807,7 @@ async function runMirrorVirtualTryOn(activeItem) {
     useCustom,
     catalogueId: useCustom ? "CUSTOM-UPLOAD" : activeItem?.id,
     garmentCategory: garmentCat,
-    language: currentLang,
+    language: activeLang,
     persona: currentPersona,
   });
 
@@ -1720,7 +1817,7 @@ async function runMirrorVirtualTryOn(activeItem) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         session_id: SESSION_ID,
-        language: currentLang,
+        language: activeLang,
         has_consent: true,
         image_base64: frame,
         catalogue_id: useCustom ? "CUSTOM-UPLOAD" : activeItem.id,
@@ -1768,7 +1865,7 @@ async function runMirrorVirtualTryOn(activeItem) {
       data.provider || "hf_idm_vton",
       performance.now() - tStart
     );
-    const doneMsg = currentLang === "kn-IN" ? `✨ ${itemLabel} ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಸಿದ್ಧವಾಗಿದೆ!` : `✨ Virtual try-on ready for ${itemLabel}!`;
+    const doneMsg = activeLang === "kn-IN" ? `✨ ${itemLabel} ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಸಿದ್ಧವಾಗಿದೆ!` : `✨ Virtual try-on ready for ${itemLabel}!`;
     updateAIHeader();
     setAIResponse(doneMsg);
     speakOnce(doneMsg);
@@ -1828,28 +1925,84 @@ window.handleTextQuery = function (event) {
   const text = (input.value || "").trim();
   if (!text) return;
   input.value = "";
+  resetTurnTranscriptBuffers(false);
   document.getElementById("transcript").innerText = `👂 ${text}`;
-  processTranscript(text);
+  processTranscript(text, { fromTextAsk: true });
 };
 
-// ==================== NON-FLUCTUATING WAKE WORD & VOICE ENGINE ====================
+// ==================== EXPLICIT VOICE STATE MACHINE & WAKE ENGINE ====================
+function isInstantStopCommand(rawText) {
+  const norm = normalizeTranscript(rawText);
+  if (!norm) return false;
+  return (
+    /^(stop|stop talking|stop speaking|quiet|shut up|silence|mute|cancel|hush|be quiet)(\s+(jarvis|lisa|vox))?$/i.test(norm) ||
+    /^(ನಿಲ್ಲಿಸು|ನಿಲ್ಲಿಸಿ|ಸಾಕು|ಬೇಡ|रुको|चुप|शांत|ఆపు|நிறுத்து|നിർത്തൂ|थांबा|থামো)/.test(rawText.trim())
+  );
+}
+
+function isSleepCommand(rawText) {
+  const norm = normalizeTranscript(rawText);
+  if (!norm) return false;
+  return (
+    /^(sleep|go to sleep|bye|goodbye|good night|done|stop listening|standby)(\s+(jarvis|lisa|vox))?$/i.test(norm) ||
+    /^(ಮುಗಿಸಿ|ನಿದ್ರೆ|ಬೈ|सो जाओ|बाय|अलविदा|వెళ్ళు|தூங்கு)/.test(rawText.trim())
+  );
+}
+
+function isEraseCommand(rawText) {
+  const norm = normalizeTranscript(rawText);
+  if (!norm) return false;
+  return /^(erase|clear|clear session|reset session|wipe)(\s+(all|session|everything))?$/i.test(norm) || /^(ಅಳಿಸಿ|मिटाएं)/.test(rawText.trim());
+}
+
+function interruptAllVoiceActivity(reason = "stop") {
+  console.info(`[VOX Barge-In] Interrupting voice & pending requests: reason=${reason}`);
+  speakCount++;
+  stopAllTTS();
+  abortPendingVoiceRequests(reason);
+  resetTurnTranscriptBuffers(false);
+  safeStop();
+}
+
+function enterSleepMode(reason = "sleep_command", announceSleep = true) {
+  if (sleepRearmTimer) {
+    clearTimeout(sleepRearmTimer);
+    sleepRearmTimer = null;
+  }
+  interruptAllVoiceActivity(reason);
+  transitionVoiceState(VOICE_STATES.SLEEPING, reason);
+  speechCooldownUntil = Date.now() + VOICE_COOLDOWN_MS;
+  if (announceSleep) {
+    const tr = document.getElementById("transcript");
+    if (tr) tr.innerText = `💤 Entering sleep mode (${activeLang})...`;
+  }
+  sleepRearmTimer = setTimeout(() => {
+    sleepRearmTimer = null;
+    if (voiceState === VOICE_STATES.SLEEPING) {
+      transitionVoiceState(VOICE_STATES.WAKE_LISTEN, "post_sleep_cooldown");
+      safeStart(0);
+    }
+  }, VOICE_COOLDOWN_MS);
+}
+
 function detectPersonaWakeWord(text) {
-  const c = (text || "").toLowerCase();
+  const norm = normalizeTranscript(text);
+  const raw = String(text || "");
   if (
-    /\b(lisa|leesa|elisa|alisa|liza|leela|lesa|lissa|lysa)\b/i.test(c) ||
-    /ಲೀಸಾ|ಲಿಸಾ|ಲೀಜಾ|लीसा|लिसा|लीज़ा|లీసా|లిసా|லீசா|லிசா|ലിസ|ലീസ|লিসা/.test(text)
+    /\b(lisa|leesa|elisa|alisa|liza|leela|lesa|lissa|lysa)\b/i.test(norm) ||
+    /ಲೀಸಾ|ಲಿಸಾ|ಲೀಜಾ|लीसा|लिसा|लीज़ा|లీసా|లిసా|லீசா|லிசா|ലിസ|ലീസ|লিসা/.test(raw)
   ) {
     return "lisa";
   }
   if (
-    /\b(jarvis|javis|jarvish|javish|jarwis|jervis|charvis|chavis|travis|davis|service|garvis)\b/i.test(c) ||
-    /ಜಾರ್ವಿಸ್|ಜಾರ್ವಿಶ್|ಜಾವಿಸ್|ಜಾರ್ವಿ|जार्विस|जार्विश|जाविस|జర్విస్|జార్విస్|జావిస్|ஜார்விஸ்|சார்விஸ்|ജാർവിസ്|জার্ভিস/.test(text)
+    /\b(jarvis|javis|jarvish|javish|jarwis|jervis|charvis|chavis|travis|davis|service|garvis)\b/i.test(norm) ||
+    /ಜಾರ್ವಿಸ್|ಜಾರ್ವಿಶ್|ಜಾವಿಸ್|ಜಾರ್ವಿ|जार्विस|जार्विश|जाविस|జర్విస్|జార్విస్|జావిస్|ஜார்விஸ்|சார்விஸ்|ജാർവിസ്|জার্ভিস/.test(raw)
   ) {
     return "jarvis";
   }
   if (
-    /\b(vox|fox|box|walks|works|vocks|woks|rocks|voice)\b/i.test(c) ||
-    /ವೋಕ್ಸ್|ವಾಕ್ಸ್|ಬಾಕ್ಸ್|ಫಾಕ್ಸ್|वॉक्स|बॉक्स|వోక్స్|బాక్స్|வோக்ஸ்|വോക്സ്|व्हॉक्स|ভক্স/.test(text)
+    /\b(vox|fox|box|walks|works|vocks|woks|rocks|voice)\b/i.test(norm) ||
+    /ವೋಕ್ಸ್|ವಾಕ್ಸ್|ಬಾಕ್ಸ್|ಫಾಕ್ಸ್|वॉक्स|बॉक्स|వోక్స్|బాక్స్|வோக்ஸ்|വോക്സ്|व्हॉक्स|ভক্স/.test(raw)
   ) {
     return currentPersona;
   }
@@ -1857,9 +2010,9 @@ function detectPersonaWakeWord(text) {
 }
 
 function stripWakeWord(text) {
-  return (text || "")
+  return String(text || "")
     .replace(
-      /^(hey|hi|hello|ok|okay|namaskara|ನಮಸ್ಕಾರ)?\s*(jarvis|javis|jarvish|javish|jarwis|jervis|charvis|chavis|travis|davis|service|garvis|lisa|leesa|elisa|alisa|liza|leela|lesa|lissa|lysa|vox|fox|box|walks|works|vocks|woks|rocks|ಜಾರ್ವಿಸ್|ಜಾವಿಸ್|ಲೀಸಾ|ಲಿಸಾ|ವೋಕ್ಸ್|ವಾಕ್ಸ್|जार्विस|जाविस|लीसा|लिसा|वॉक्स|జార్విస్|లీసా|వోక్స్|ஜார்விஸ்|லீசா|வோக்ஸ்)\s*,?\s*/i,
+      /^(hey|hi|hello|ok|okay|namaskara|ನಮಸ್ಕಾರ)?[\s,]*?(jarvis|javis|jarvish|javish|jarwis|jervis|charvis|chavis|travis|davis|service|garvis|lisa|leesa|elisa|alisa|liza|leela|lesa|lissa|lysa|vox|fox|box|walks|works|vocks|woks|rocks|ಜಾರ್ವಿಸ್|ಜಾವಿಸ್|ಲೀಸಾ|ಲಿಸಾ|ವೋಕ್ಸ್|ವಾಕ್ಸ್|जार्विस|जाविस|लीसा|लिसा|वॉक्स|జార్విస్|లీసా|వోక్స్|ஜார்விஸ்|லீசா|வோக்ஸ்)[\s,.:!?-]*/i,
       ""
     )
     .trim();
@@ -1868,13 +2021,13 @@ function stripWakeWord(text) {
 function parseVoiceLanguageSwitch(text) {
   const raw = (text || "").trim();
   if (!raw) return null;
-  const q = raw.toLowerCase();
+  const q = normalizeTranscript(raw);
   const hasCue =
     /\b(switch|change|set|use|talk|speak|reply|answer|language|lang|bhasha|bhashe|mein|maathadi|matadi|heli|matladu|pesu|bolo|bolun|parayoo|bola)\b/i.test(
       q
     ) ||
     /ಭಾಷೆ|ಮಾತಾಡಿ|ಹೇಳಿ|ಬದಲಿಸಿ|भाषा|बोलो|बदलें|భాష|మాట్లాడు|மொழி|பேசு|ഭാഷ|मराठीत|বাংলায়/.test(raw);
-  const isBare = q.split(/\s+/).length <= 2;
+  const isBare = q.split(/\s+/).filter(Boolean).length <= 2;
   if (!hasCue && !isBare) return null;
 
   const map = [
@@ -1894,11 +2047,11 @@ function parseVoiceLanguageSwitch(text) {
 }
 
 function checkVoiceControls(text) {
-  const q = (text || "").toLowerCase();
+  const q = normalizeTranscript(text);
 
   const targetLang = parseVoiceLanguageSwitch(text);
   if (targetLang) {
-    setLanguage(targetLang, true);
+    setLanguage(targetLang, true, "voice_switch");
     return true;
   }
 
@@ -1913,15 +2066,55 @@ function checkVoiceControls(text) {
   return false;
 }
 
-function processTranscript(rawText) {
-  if (silenceDebounceTimer) clearTimeout(silenceDebounceTimer);
-  if (!rawText || !rawText.trim() || isProcessing) return;
+function processTranscript(rawText, opts = {}) {
+  if (silenceDebounceTimer) {
+    clearTimeout(silenceDebounceTimer);
+    silenceDebounceTimer = null;
+  }
+  if (!rawText || !rawText.trim()) return;
 
-  const now = Date.now();
-  if (rawText.trim() === lastProcessedText && now - lastProcessedTime < 2200) {
+  const normRaw = normalizeTranscript(rawText);
+  console.info("[VOX Turn] Processing transcript:", {
+    raw: rawText,
+    normalized: normRaw,
+    voiceState,
+    activeLang,
+    persona: currentPersona,
+    fromTextAsk: Boolean(opts.fromTextAsk),
+  });
+
+  // Intercept instant Stop / Barge-in & Erase & Sleep BEFORE any LLM or /api/orchestrate call
+  if (isInstantStopCommand(rawText)) {
+    interruptAllVoiceActivity("stop_command");
+    speechCooldownUntil = Date.now() + VOICE_COOLDOWN_MS;
+    const stopNotice = activeLang === "kn-IN" ? "🔇 ನಿಲ್ಲಿಸಲಾಗಿದೆ." : "🔇 Stopped.";
+    setAIResponse(stopNotice);
+    const tr = document.getElementById("transcript");
+    if (tr) tr.innerText = stopNotice;
+    if (voiceState === VOICE_STATES.ACTIVE_TURN) {
+      transitionVoiceState(VOICE_STATES.WAKE_LISTEN, "stop_command");
+    }
+    safeStart(VOICE_COOLDOWN_MS);
     return;
   }
-  lastProcessedText = rawText.trim();
+
+  if (isEraseCommand(rawText)) {
+    endSessionAndErase();
+    return;
+  }
+
+  if (isSleepCommand(rawText)) {
+    enterSleepMode("voice_sleep_command", true);
+    return;
+  }
+
+  if (isProcessing) return;
+
+  const now = Date.now();
+  if (normRaw && normRaw === lastProcessedText && now - lastProcessedTime < 2200) {
+    return;
+  }
+  lastProcessedText = normRaw;
   lastProcessedTime = now;
 
   const wokePersona = detectPersonaWakeWord(rawText);
@@ -1931,40 +2124,32 @@ function processTranscript(rawText) {
 
   const cleaned = stripWakeWord(rawText);
   if (!cleaned) {
-    conversationActive = true;
-    document.getElementById("pulseRing").style.display = "block";
-    document.getElementById("wake-status").innerText = ui("listeningPrompt");
+    transitionVoiceState(VOICE_STATES.ACTIVE_TURN, "wake_only_prompt");
     const g = ui("greeting")(currentPersona);
     setAIResponse(g);
     speakOnce(g);
     return;
   }
 
-  const q = cleaned.toLowerCase();
-
-  if (/^(sleep|bye|goodbye|erase|clear|done|ಮುಗಿಸಿ|ಅಳಿಸಿ)/i.test(q)) {
-    endSessionAndErase();
-    return;
-  }
-
+  const q = normalizeTranscript(cleaned);
   if (checkVoiceControls(cleaned)) return;
 
-  if (/\b(time|current time)\b/i.test(q) || q.includes("ಸಮಯ") || q.includes("समय")) {
-    const timeStr = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-    const msg = currentLang === "kn-IN" ? `ಈಗ ಸಮಯ ${timeStr}.` : `The time is ${timeStr}.`;
+  if (/\b(time|current time)\b/i.test(q) || cleaned.includes("ಸಮಯ") || cleaned.includes("समय")) {
+    const timeStr = new Date().toLocaleTimeString(activeLang, { hour: "2-digit", minute: "2-digit" });
+    const msg = activeLang === "kn-IN" ? `ಈಗ ಸಮಯ ${timeStr}.` : `The time is ${timeStr}.`;
     setAIResponse(msg);
     speakOnce(msg);
     return;
   }
 
-  if (/\b(weather|temperature|climate)\b/i.test(q) || q.includes("ಹವಾಮಾನ") || q.includes("मौसम")) {
+  if (/\b(weather|temperature|climate)\b/i.test(q) || cleaned.includes("ಹವಾಮಾನ") || cleaned.includes("मौसम")) {
     const msg = currentWeatherText || "26°C, Pleasant in Bangalore";
     setAIResponse(msg);
     speakOnce(msg);
     return;
   }
 
-  if (/\b(news|headlines|headline)\b/i.test(q) || q.includes("ಸುದ್ದಿ") || q.includes("खबर") || q.includes("वार्त")) {
+  if (/\b(news|headlines|headline)\b/i.test(q) || cleaned.includes("ಸುದ್ದಿ") || cleaned.includes("खबर") || cleaned.includes("वार्त")) {
     const msg = currentHeadlinesText || document.getElementById("news-items").innerText;
     setAIResponse(msg);
     speakOnce(msg);
@@ -1974,17 +2159,17 @@ function processTranscript(rawText) {
   // Voice product selection against live catalogue
   const matchedItem = trySelectCatalogueByVoice(cleaned);
 
-  if (/\b(scan|what is this|which saree is this|identify)\b/i.test(q) || q.includes("ಸ್ಕ್ಯಾನ್") || q.includes("ಇದು ಯಾವ") || q.includes("स्कैन")) {
+  if (/\b(scan|what is this|which saree is this|identify)\b/i.test(q) || cleaned.includes("ಸ್ಕ್ಯಾನ್") || cleaned.includes("ಇದು ಯಾವ") || cleaned.includes("स्कैन")) {
     triggerCatalogueScan();
     return;
   }
 
-  if (/\b(try on|try this|drape|wear this)\b/i.test(q) || q.includes("ಟ್ರೈ") || q.includes("ट्राई") || q.includes("ట్రై")) {
+  if (/\b(try on|try this|drape|wear this)\b/i.test(q) || cleaned.includes("ಟ್ರೈ") || cleaned.includes("ट्राई") || cleaned.includes("ట్రై")) {
     triggerTryOnFlow(matchedItem ? matchedItem.id : null);
     return;
   }
 
-  if (/\b(how do i look|outfit check)\b/i.test(q) || q.includes("ಔಟ್‌ಫಿಟ್")) {
+  if (/\b(how do i look|outfit check)\b/i.test(q) || cleaned.includes("ಔಟ್‌ಫಿಟ್")) {
     triggerStylingAdvice();
     return;
   }
@@ -1997,25 +2182,22 @@ function setupSpeechRecognition() {
   if (!SR) {
     console.warn("[VOX STT] Browser SpeechRecognition is unsupported. Use Voice Clip or text Ask.");
     const ws = document.getElementById("wake-status");
-    if (ws) ws.innerText = "🎙 Tap Voice Clip or type Ask (Live STT unsupported)";
+    if (ws) ws.innerText = `🎙 Tap Voice Clip or type Ask [${voiceState} · ${activeLang}]`;
     return;
   }
 
   recognition = new SR();
-  recognition.lang = currentLang;
+  recognition.lang = activeLang;
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.maxAlternatives = 3;
 
   recognition.onstart = () => {
     recognitionRunning = true;
+    console.info(`[VOX STT] Recognition started (state=${voiceState}, activeLang=${activeLang})`);
   };
 
   recognition.onresult = (event) => {
-    if (isSpeaking || ignoreInput || isProcessing || Date.now() < speechCooldownUntil) {
-      return;
-    }
-
     let finalTranscript = "";
     let interimTranscript = "";
     let allAlternatives = "";
@@ -2031,91 +2213,125 @@ function setupSpeechRecognition() {
 
     const heard = (finalTranscript || interimTranscript).trim();
     if (!heard) return;
-    document.getElementById("transcript").innerText = "👂 " + heard;
+    const normalized = normalizeTranscript(heard);
 
-    if (checkVoiceControls(heard) || checkVoiceControls(allAlternatives)) {
-      if (silenceDebounceTimer) clearTimeout(silenceDebounceTimer);
+    // Allow instant barge-in "stop" even during cooldown/processing
+    if (isInstantStopCommand(heard)) {
+      console.info("[VOX STT] Transcript (barge-in stop):", { raw: heard, normalized, voiceState, activeLang });
+      processTranscript(heard);
       return;
     }
 
-    if (!conversationActive) {
+    if (isSpeaking || ignoreInput || isProcessing || Date.now() < speechCooldownUntil || voiceState === VOICE_STATES.SLEEPING) {
+      return;
+    }
+
+    console.info("[VOX STT] Transcript:", {
+      raw: heard,
+      normalized,
+      isFinal: Boolean(finalTranscript.trim()),
+      voiceState,
+      activeLang,
+    });
+    document.getElementById("transcript").innerText = "👂 " + heard;
+
+    if (checkVoiceControls(heard) || checkVoiceControls(allAlternatives)) {
+      resetTurnTranscriptBuffers(false);
+      return;
+    }
+
+    // Wake-word matching in WAKE_LISTEN (or SLEEPING if cooldown already expired)
+    if (voiceState !== VOICE_STATES.ACTIVE_TURN) {
       const matchedPersona = detectPersonaWakeWord(allAlternatives) || detectPersonaWakeWord(heard);
       if (matchedPersona) {
-        if (silenceDebounceTimer) clearTimeout(silenceDebounceTimer);
-        conversationActive = true;
-        document.getElementById("pulseRing").style.display = "block";
-        document.getElementById("wake-status").innerText = ui("listeningPrompt");
+        resetTurnTranscriptBuffers(false);
+        transitionVoiceState(VOICE_STATES.ACTIVE_TURN, `wake_word_${matchedPersona}`);
         if (matchedPersona !== currentPersona) setPersona(matchedPersona, false);
         const cmd = stripWakeWord(heard);
-        if (cmd && cmd.length > 2) processTranscript(cmd);
-        else {
+        if (cmd && cmd.length > 2) {
+          processTranscript(cmd);
+        } else {
           const g = ui("greeting")(currentPersona);
           setAIResponse(g);
           speakOnce(g);
         }
       } else if (finalTranscript.trim()) {
-        console.info("[VOX Wake] Ignored speech without wake word:", finalTranscript.trim());
+        console.info("[VOX Wake] Ignored speech without wake word:", { raw: finalTranscript.trim(), normalized, voiceState, activeLang });
         document.getElementById("transcript").innerText =
-          `👂 "${finalTranscript.trim()}" — say "${currentPersona === "lisa" ? "Lisa" : "Jarvis"}" or tap mic to ask directly`;
+          `👂 "${finalTranscript.trim()}" — say "${currentPersona === "lisa" ? "Lisa" : "Jarvis"}" or tap mic [${voiceState}]`;
       }
       return;
     }
 
+    // ACTIVE_TURN processing
     if (finalTranscript.trim()) {
-      if (silenceDebounceTimer) clearTimeout(silenceDebounceTimer);
-      processTranscript(finalTranscript.trim());
+      const finalText = finalTranscript.trim();
+      resetTurnTranscriptBuffers(false);
+      document.getElementById("transcript").innerText = "👂 " + finalText;
+      processTranscript(finalText);
       return;
     }
 
-    if (interimTranscript.trim() && conversationActive && !isProcessing) {
+    if (interimTranscript.trim() && voiceState === VOICE_STATES.ACTIVE_TURN && !isProcessing) {
       if (silenceDebounceTimer) clearTimeout(silenceDebounceTimer);
       const snapshot = interimTranscript.trim();
       silenceDebounceTimer = setTimeout(() => {
-        if (conversationActive && !isProcessing && !isSpeaking) processTranscript(snapshot);
+        if (voiceState === VOICE_STATES.ACTIVE_TURN && !isProcessing && !isSpeaking) {
+          processTranscript(snapshot);
+        }
       }, 750);
     }
   };
 
   recognition.onerror = (ev) => {
     recognitionRunning = false;
-    if (ev.error === "no-speech" || ev.error === "aborted") {
-      if (!isSpeaking && !isProcessing) safeStart(600);
+    const errCode = ev?.error || "unknown";
+    if (errCode === "no-speech" || errCode === "aborted") {
+      console.debug("[VOX STT] Non-fatal status:", { code: errCode, voiceState, activeLang });
+      if (!isSpeaking && !isProcessing && voiceState !== VOICE_STATES.SLEEPING) safeStart(600);
       return;
     }
-    console.error("[VOX STT] SpeechRecognition error:", ev.error, ev.message || "");
-    if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-      const msg = "⚠ Microphone permission denied for voice recognition. Allow mic access or use Ask.";
+    console.error("[VOX STT] Error:", { code: errCode, message: ev?.message || "", voiceState, activeLang });
+    if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+      const msg = `⚠ Mic permission denied (${errCode}). Allow mic access or use Ask.`;
       const ws = document.getElementById("wake-status");
-      if (ws) ws.innerText = "🎤 Mic permission denied (tap Ask or allow mic)";
+      if (ws) ws.innerText = `🎤 Mic denied (${errCode}) [${voiceState} · ${activeLang}]`;
       document.getElementById("transcript").innerText = msg;
       setAIResponse(msg);
       return;
     }
-    document.getElementById("transcript").innerText = `⚠ STT error: ${ev.error} (retrying or use Voice Clip / Ask)`;
-    if (!isSpeaking && !isProcessing) safeStart(800);
+    document.getElementById("transcript").innerText = `⚠ STT error (${errCode}) — retrying or use Voice Clip / Ask`;
+    if (!isSpeaking && !isProcessing && voiceState !== VOICE_STATES.SLEEPING) safeStart(800);
   };
 
   recognition.onend = () => {
     recognitionRunning = false;
-    if (!isSpeaking && !isProcessing) safeStart(450);
+    if (!isSpeaking && !isProcessing && voiceState !== VOICE_STATES.SLEEPING) safeStart(450);
   };
 }
 
 function safeStart(delay = 300) {
   if (restartTimer) clearTimeout(restartTimer);
+  const cooldownRemaining = Math.max(0, speechCooldownUntil - Date.now());
+  const effectiveDelay = Math.max(delay, cooldownRemaining);
   restartTimer = setTimeout(() => {
-    if (!recognition || recognitionRunning || isSpeaking || isProcessing) return;
+    if (!recognition || recognitionRunning || isSpeaking || isProcessing || voiceState === VOICE_STATES.SLEEPING) {
+      return;
+    }
     try {
-      recognition.lang = currentLang;
+      recognition.lang = activeLang;
       recognition.start();
     } catch (err) {
       console.warn("[VOX STT] recognition.start() skipped/failed:", err?.message || err);
     }
-  }, delay);
+  }, effectiveDelay);
 }
 
 function safeStop() {
-  if (restartTimer) clearTimeout(restartTimer);
+  if (restartTimer) {
+    clearTimeout(restartTimer);
+    restartTimer = null;
+  }
   if (recognition && recognitionRunning) {
     try {
       recognition.stop();
@@ -2133,14 +2349,21 @@ window.toggleManualMic = function () {
     setAIResponse(msg);
     return;
   }
-  conversationActive = !conversationActive;
-  console.info("[VOX Mic] Active listening:", conversationActive, "persona:", currentPersona, "lang:", currentLang);
-  document.getElementById("pulseRing").style.display = conversationActive ? "block" : "none";
-  document.getElementById("wake-status").innerText = conversationActive ? ui("listeningPrompt") : ui("wakePrompt");
-  if (conversationActive) safeStart(120);
+  resetTurnTranscriptBuffers(true);
+  if (voiceState === VOICE_STATES.ACTIVE_TURN) {
+    enterSleepMode("manual_mic_toggle", false);
+  } else {
+    if (sleepRearmTimer) {
+      clearTimeout(sleepRearmTimer);
+      sleepRearmTimer = null;
+    }
+    speechCooldownUntil = 0;
+    transitionVoiceState(VOICE_STATES.ACTIVE_TURN, "manual_mic_toggle");
+    safeStart(120);
+  }
 };
 
-// ==================== WHISPER CLIP (AUTO-DETECT MULTILINGUAL ASR) ====================
+// ==================== WHISPER CLIP (LOCKED TO activeLang) ====================
 window.toggleWhisperClip = async function () {
   const btn = document.getElementById("whisper-rec-btn");
   if (isRecordingClip && mediaRecorder) {
@@ -2167,15 +2390,18 @@ window.toggleWhisperClip = async function () {
     };
     mediaRecorder.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
+      resetTurnTranscriptBuffers(false);
       const blob = new Blob(audioChunks, { type: "audio/webm" });
       const form = new FormData();
       form.append("audio", blob, "clip.webm");
-      // Use "auto" so Whisper automatically recognizes whichever of the 8 Indian languages is spoken
-      form.append("language", "auto");
+      form.append("language", activeLang);
       document.getElementById("loading").classList.remove("hidden");
+      const asrController = new AbortController();
+      activeAsrAbortController = asrController;
       try {
-        const res = await fetch("/api/asr", { method: "POST", body: form });
+        const res = await fetch("/api/asr", { method: "POST", body: form, signal: asrController.signal });
         const data = await res.json().catch(() => ({}));
+        if (activeAsrAbortController === asrController) activeAsrAbortController = null;
         document.getElementById("loading").classList.add("hidden");
         if (!res.ok) {
           const errMsg = data.error || `ASR service error (${res.status})`;
@@ -2185,9 +2411,7 @@ window.toggleWhisperClip = async function () {
           return;
         }
         if (data.text) {
-          if (data.detected_language && UI_STRINGS[data.detected_language] && data.detected_language !== currentLang) {
-            setLanguage(data.detected_language, false);
-          }
+          console.info("[VOX ASR] Transcribed:", { text: data.text, activeLang, whisperDetected: data.detected_language });
           document.getElementById("transcript").innerText = `👂 ${data.text}`;
           processTranscript(data.text);
         } else {
@@ -2197,7 +2421,12 @@ window.toggleWhisperClip = async function () {
           setAIResponse(`⚠ ${noSpeech}`);
         }
       } catch (err) {
+        if (activeAsrAbortController === asrController) activeAsrAbortController = null;
         document.getElementById("loading").classList.add("hidden");
+        if (err && err.name === "AbortError") {
+          console.info("[VOX ASR] Request aborted cleanly.");
+          return;
+        }
         console.error("[VOX ASR] /api/asr request failed:", err);
         document.getElementById("transcript").innerText = `⚠ ASR failed: ${err?.message || "network error"}`;
         setAIResponse(`⚠ ASR request failed (${err?.message || "network error"}).`);
@@ -2222,6 +2451,7 @@ function stopAllTTS() {
       currentTTSAudio.onended = null;
       currentTTSAudio.onerror = null;
       currentTTSAudio.pause();
+      currentTTSAudio.currentTime = 0;
       currentTTSAudio.src = "";
     } catch (_) {}
     currentTTSAudio = null;
@@ -2236,10 +2466,12 @@ function stopAllTTS() {
 }
 
 window.silenceVoice = function () {
-  speakCount++;
-  stopAllTTS();
-  speechCooldownUntil = Date.now() + 400;
-  safeStart(450);
+  interruptAllVoiceActivity("mute_button");
+  speechCooldownUntil = Date.now() + VOICE_COOLDOWN_MS;
+  if (voiceState === VOICE_STATES.ACTIVE_TURN) {
+    transitionVoiceState(VOICE_STATES.WAKE_LISTEN, "mute_button");
+  }
+  safeStart(VOICE_COOLDOWN_MS);
 };
 
 function splitIntoSpeechChunks(text, maxLen = 200) {
@@ -2275,7 +2507,7 @@ function speakOnce(text) {
 
   const chunks = splitIntoSpeechChunks(text, 200);
   if (!chunks.length) {
-    safeStart(250);
+    if (voiceState !== VOICE_STATES.SLEEPING) safeStart(250);
     return;
   }
 
@@ -2286,8 +2518,11 @@ function speakOnce(text) {
     if (myCount !== speakCount) return;
     isSpeaking = false;
     ignoreInput = false;
-    speechCooldownUntil = Date.now() + 850;
-    safeStart(900);
+    speechCooldownUntil = Date.now() + VOICE_COOLDOWN_MS;
+    console.info(`[VOX TTS] Finished speaking; enforcing ${VOICE_COOLDOWN_MS}ms cooldown before re-arming STT (state=${voiceState}, activeLang=${activeLang})`);
+    if (voiceState !== VOICE_STATES.SLEEPING) {
+      safeStart(VOICE_COOLDOWN_MS);
+    }
   };
 
   const ttsLang = ui("tts");
@@ -2306,8 +2541,8 @@ function speakOnce(text) {
     };
     const watchdog = setTimeout(nextChunk, Math.max(4000, Math.min(15000, chunk.length * 105)));
 
-    if (ttsLang === "en" || currentLang === "en-IN") {
-      playBrowserTTS(chunk, currentLang, nextChunk);
+    if (ttsLang === "en" || activeLang === "en-IN") {
+      playBrowserTTS(chunk, activeLang, nextChunk);
       return;
     }
 
@@ -2318,12 +2553,12 @@ function speakOnce(text) {
     audio.onerror = (ev) => {
       if (myCount !== speakCount) return;
       console.error("[VOX TTS] /api/tts audio load/playback error; falling back to browser TTS:", ev);
-      playBrowserTTS(chunk, currentLang, nextChunk);
+      playBrowserTTS(chunk, activeLang, nextChunk);
     };
     audio.play().catch((err) => {
       if (myCount !== speakCount) return;
       console.warn("[VOX TTS] /api/tts audio.play() rejected; falling back to browser TTS:", err?.name || err);
-      playBrowserTTS(chunk, currentLang, nextChunk);
+      playBrowserTTS(chunk, activeLang, nextChunk);
     });
   };
 
@@ -2384,6 +2619,7 @@ function setAIResponse(msg) {
 function bootMirror() {
   if (booted) return;
   booted = true;
+  transitionVoiceState(VOICE_STATES.WAKE_LISTEN, "boot");
   applyLanguageUI();
   setInterval(updateClock, 1000);
   loadCatalogue();

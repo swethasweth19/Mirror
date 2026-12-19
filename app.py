@@ -452,6 +452,7 @@ def api_tryon_start():
             body_landmarks=body_landmarks,
             clothes_mask_base64=clothes_mask_base64,
             segmentation_mask_base64=segmentation_mask_base64,
+            client_hf_handoff=body.get("client_hf_handoff"),
         )
     except VTONUnavailableError as exc:
         return jsonify({"error": str(exc), "warnings": exc.warnings, "capabilities": exc.capabilities}), 503

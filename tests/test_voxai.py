@@ -136,17 +136,12 @@ class VoxAITests(unittest.TestCase):
         self.assertTrue(data["needs_consent"])
         self.assertIsNone(data.get("preview_image_base64"))
 
-    @patch("backend.vton.submit_hf_idm_vton_job")
-    def test_async_tryon_start_for_catalogue_and_uploaded_sarees(self, mock_submit):
-        mock_submit.return_value = {
-            "event_id": "evt-123",
-            "sse_url": "https://yisol-idm-vton.hf.space/call/tryon/evt-123",
-            "file_base": "https://yisol-idm-vton.hf.space/file=",
-            "use_auto_mask": False,
-        }
+    @patch("backend.vton._try_hf_idm_vton_sync")
+    def test_async_tryon_start_for_catalogue_and_uploaded_sarees(self, mock_sync_hf):
+        mock_sync_hf.return_value = _make_dummy_jpeg_b64(color=(155, 27, 48))
         person_b64 = _make_dummy_jpeg_b64()
 
-        # 1. Catalogue saree via unified /api/tryon/start
+        # 1. Catalogue saree via unified /api/tryon/start (client handoff mode for Vercel)
         r1 = self.client.post(
             "/api/tryon/start",
             json={
@@ -155,16 +150,19 @@ class VoxAITests(unittest.TestCase):
                 "image_base64": person_b64,
                 "catalogue_id": "SAREE-MYS-001",
                 "language": "en-IN",
+                "client_hf_handoff": True,
             },
         )
         self.assertEqual(r1.status_code, 200)
         d1 = r1.get_json()
-        self.assertEqual(d1["status"], "queued")
+        self.assertEqual(d1["status"], "client_hf_submit")
         self.assertEqual(d1["provider"], "hf_idm_vton")
         self.assertEqual(d1["catalogue_item"]["id"], "SAREE-MYS-001")
+        self.assertIn("person_b64", d1)
+        self.assertIn("garment_b64", d1)
         self.assertTrue(d1["image_erased"])
 
-        # 2. Uploaded saree via identical diffusion conditioning pipeline
+        # 2. Uploaded saree via identical diffusion conditioning pipeline (server sync mode)
         garm_b64 = _make_dummy_jpeg_b64(color=(170, 30, 50))
         r2 = self.client.post(
             "/api/tryon/start",
@@ -176,19 +174,21 @@ class VoxAITests(unittest.TestCase):
                 "garment_image_base64": garm_b64,
                 "garment_category": "Saree",
                 "garment_name": "Kanjivaram Gold",
+                "client_hf_handoff": False,
             },
         )
         self.assertEqual(r2.status_code, 200)
         d2 = r2.get_json()
-        self.assertEqual(d2["status"], "queued")
+        self.assertEqual(d2["status"], "completed")
         self.assertEqual(d2["catalogue_item"]["id"], "CUSTOM-UPLOAD")
-        self.assertEqual(mock_submit.call_count, 2)
+        self.assertTrue((d2.get("preview_image_base64") or "").startswith("data:image/jpeg;base64,"))
+        self.assertEqual(mock_sync_hf.call_count, 1)
 
         analytics = self.client.get("/api/analytics").get_json()
         self.assertGreaterEqual(analytics["total_tryons"], 2)
 
-    @patch("backend.vton.submit_hf_idm_vton_job", side_effect=RuntimeError("ZeroGPU queue busy"))
-    def test_diffusion_failure_returns_503_no_fake_overlay(self, _mock_submit):
+    @patch("backend.vton._try_hf_idm_vton_sync", side_effect=RuntimeError("ZeroGPU queue busy"))
+    def test_diffusion_failure_returns_503_no_fake_overlay(self, _mock_sync):
         person_b64 = _make_dummy_jpeg_b64()
         res = self.client.post(
             "/api/tryon/start",
@@ -196,6 +196,7 @@ class VoxAITests(unittest.TestCase):
                 "has_consent": True,
                 "image_base64": person_b64,
                 "catalogue_id": "SAREE-MYS-001",
+                "client_hf_handoff": False,
             },
         )
         self.assertEqual(res.status_code, 503)

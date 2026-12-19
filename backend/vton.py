@@ -537,11 +537,13 @@ def submit_hf_idm_vton_job(
     composite_bytes: bytes,
     prompt: str,
     hf_token: str = "",
+    session: requests.Session | None = None,
 ) -> dict:
     """Upload conditioned images & submit async job to `yisol/IDM-VTON` Gradio diffusion space."""
+    sess = session or requests.Session()
     headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
-    up1 = requests.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("person.jpg", person_bytes, "image/jpeg")}, timeout=12)
-    up2 = requests.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("garment.jpg", garment_bytes, "image/jpeg")}, timeout=12)
+    up1 = sess.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("person.jpg", person_bytes, "image/jpeg")}, timeout=12)
+    up2 = sess.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("garment.jpg", garment_bytes, "image/jpeg")}, timeout=12)
     if not (up1.ok and up2.ok):
         raise RuntimeError(f"HF IDM-VTON upload failed ({up1.status_code}/{up2.status_code})")
     p1 = up1.json()[0]
@@ -550,8 +552,8 @@ def submit_hf_idm_vton_job(
     editor_dict: dict = {"background": {"path": p1}, "layers": [], "composite": None}
     use_auto_mask = True
 
-    up_l = requests.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("mask.png", layer_bytes, "image/png")}, timeout=12)
-    up_c = requests.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("comp.jpg", composite_bytes, "image/jpeg")}, timeout=12)
+    up_l = sess.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("mask.png", layer_bytes, "image/png")}, timeout=12)
+    up_c = sess.post(f"{HF_IDM_VTON_BASE}/upload", headers=headers, files={"files": ("comp.jpg", composite_bytes, "image/jpeg")}, timeout=12)
     if up_l.ok and up_c.ok:
         editor_dict = {
             "background": {"path": p1},
@@ -560,7 +562,7 @@ def submit_hf_idm_vton_job(
         }
         use_auto_mask = False
 
-    call = requests.post(
+    call = sess.post(
         f"{HF_IDM_VTON_BASE}/call/tryon",
         headers=headers,
         json={
@@ -598,12 +600,13 @@ def _try_hf_idm_vton_sync(
     prompt: str,
     hf_token: str = "",
 ) -> str | None:
-    """Submit and wait for `yisol/IDM-VTON` diffusion output over SSE."""
+    """Submit and wait for `yisol/IDM-VTON` diffusion output over SSE using one sticky Session."""
+    sess = requests.Session()
     headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
     job = submit_hf_idm_vton_job(
-        person_bytes, garment_bytes, layer_bytes, composite_bytes, prompt, hf_token=hf_token
+        person_bytes, garment_bytes, layer_bytes, composite_bytes, prompt, hf_token=hf_token, session=sess
     )
-    sse = requests.get(job["sse_url"], headers=headers, stream=True, timeout=80)
+    sse = sess.get(job["sse_url"], headers=headers, stream=True, timeout=80)
     if not sse.ok:
         raise RuntimeError(f"HF IDM-VTON SSE stream error ({sse.status_code})")
 
@@ -622,19 +625,21 @@ def _try_hf_idm_vton_sync(
                 if not img_url and isinstance(first, dict) and first.get("path"):
                     img_url = f"{HF_IDM_VTON_BASE}/file={first['path']}"
                 if img_url:
-                    return fetch_hf_result_as_base64(img_url, hf_token=hf_token)
+                    return fetch_hf_result_as_base64(img_url, hf_token=hf_token, session=sess)
             break
-        elif event_name == "error":
-            raise RuntimeError("HF IDM-VTON Space returned an inference/ZeroGPU quota error.")
+        elif line.startswith("data:") and event_name == "error":
+            err_detail = line.split(":", 1)[1].strip()
+            raise RuntimeError(f"HF IDM-VTON Space error: {err_detail}")
     return None
 
 
-def fetch_hf_result_as_base64(img_url: str, hf_token: str = "") -> str:
+def fetch_hf_result_as_base64(img_url: str, hf_token: str = "", session: requests.Session | None = None) -> str:
     """Fetch generated image from whitelisted HF Space URL into RAM base64 data URI."""
     if not img_url.startswith(HF_IDM_VTON_BASE):
         raise ValueError("Untrusted image result URL.")
+    sess = session or requests.Session()
     headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
-    img_res = requests.get(img_url, headers=headers, timeout=20)
+    img_res = sess.get(img_url, headers=headers, timeout=20)
     if not img_res.ok:
         raise RuntimeError(f"Failed to download generated result ({img_res.status_code})")
     img = Image.open(io.BytesIO(img_res.content)).convert("RGB")
@@ -779,12 +784,18 @@ def start_virtual_tryon_job(
     body_landmarks: dict | None = None,
     clothes_mask_base64: str | None = None,
     segmentation_mask_base64: str | None = None,
+    client_hf_handoff: bool | None = None,
 ) -> dict:
     """
-    Fast serverless entry:
-      - Runs fast providers (`local_catvton`, `replicate`, `fal`, `gemini`) synchronously if configured.
-      - Otherwise uploads preprocessed inputs to `yisol/IDM-VTON` (~1.5s) and returns `status: "queued"`
-        with `sse_url` so the browser streams completion without hitting a 10s serverless timeout.
+    Unified diffusion Virtual Try-On entrypoint:
+      - Runs synchronous providers (`local_catvton`, `replicate`, `fal`, `gemini`) when configured.
+      - For `hf_idm_vton`:
+          * On Vercel / `client_hf_handoff=True`, returns the preprocessed person, conditioned
+            garment, and saree RGBA inpaint masks (`status: "client_hf_submit"`) so the browser
+            submits & streams `yisol-idm-vton.hf.space` inside a single sticky browser session
+            (eliminating serverless timeouts and multi-replica 404 session mismatches).
+          * Locally (`client_hf_handoff=False`), runs `_try_hf_idm_vton_sync` directly via one
+            `requests.Session()` and returns `status: "completed"`.
     """
     t0 = time.perf_counter()
     prep = prepare_diffusion_inputs(
@@ -855,10 +866,25 @@ def start_virtual_tryon_job(
             "latency_ms": int((time.perf_counter() - t0) * 1000),
         }
 
-    # Async HF IDM-VTON diffusion job (finishes upload + queue submit in ~1-2s)
+    # HF IDM-VTON diffusion tier
     if provider_pref in ("auto", "hf_space", "hf_idm_vton"):
+        use_handoff = bool(os.environ.get("VERCEL")) if client_hf_handoff is None else bool(client_hf_handoff)
+        if use_handoff:
+            return {
+                "status": "client_hf_submit",
+                "hf_base": HF_IDM_VTON_BASE,
+                "person_b64": base64.b64encode(prep["person_bytes"]).decode("ascii"),
+                "garment_b64": base64.b64encode(prep["garment_bytes"]).decode("ascii"),
+                "layer_b64": base64.b64encode(prep["layer_bytes"]).decode("ascii"),
+                "composite_b64": base64.b64encode(prep["composite_bytes"]).decode("ascii"),
+                "prompt_used": prep["prompt"],
+                "provider": "hf_idm_vton",
+                "mode": "diffusion",
+                "warnings": warnings,
+                "latency_ms": int((time.perf_counter() - t0) * 1000),
+            }
         try:
-            job = submit_hf_idm_vton_job(
+            sync_hf = _try_hf_idm_vton_sync(
                 prep["person_bytes"],
                 prep["garment_bytes"],
                 prep["layer_bytes"],
@@ -866,18 +892,16 @@ def start_virtual_tryon_job(
                 prep["prompt"],
                 hf_token=hf_token,
             )
-            return {
-                "status": "queued",
-                "event_id": job["event_id"],
-                "sse_url": job["sse_url"],
-                "file_base": job["file_base"],
-                "use_auto_mask": job["use_auto_mask"],
-                "prompt_used": prep["prompt"],
-                "provider": "hf_idm_vton",
-                "mode": "diffusion",
-                "warnings": warnings,
-                "latency_ms": int((time.perf_counter() - t0) * 1000),
-            }
+            if sync_hf:
+                return {
+                    "status": "completed",
+                    "preview_image_base64": sync_hf,
+                    "prompt_used": prep["prompt"],
+                    "provider": "hf_idm_vton",
+                    "mode": "diffusion",
+                    "warnings": warnings,
+                    "latency_ms": int((time.perf_counter() - t0) * 1000),
+                }
         except Exception as exc:
             warnings.append(f"HF IDM-VTON unavailable: {exc}")
 

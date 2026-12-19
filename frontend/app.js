@@ -784,6 +784,7 @@ async function runDiffusionTryOn(activeItem) {
         body_landmarks: customerLandmarks,
         clothes_mask_base64: customerClothesMaskBase64,
         segmentation_mask_base64: customerSegMaskBase64,
+        client_hf_handoff: true,
       }),
     });
     const data = await res.json();
@@ -793,6 +794,28 @@ async function runDiffusionTryOn(activeItem) {
 
     if (data.status === "completed" && data.preview_image_base64) {
       displayTryOnResult(data.preview_image_base64, data.provider, Math.round(performance.now() - tStart), data.catalogue_item);
+      tryBtn.disabled = false;
+      return;
+    }
+
+    if (data.status === "client_hf_submit") {
+      setLoadingStep(3);
+      const outUrl = await runBrowserHFDiffusion(data);
+      const fetchRes = await fetch("/api/tryon/fetch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: outUrl }),
+      });
+      const fetched = await fetchRes.json();
+      if (!fetchRes.ok || !fetched.preview_image_base64) {
+        throw new Error(fetched.error || "Failed to retrieve generated image.");
+      }
+      displayTryOnResult(
+        fetched.preview_image_base64,
+        data.provider || "hf_idm_vton",
+        Math.round(performance.now() - tStart),
+        data.catalogue_item
+      );
       tryBtn.disabled = false;
       return;
     }
@@ -826,9 +849,56 @@ async function runDiffusionTryOn(activeItem) {
   }
 }
 
+function b64ToBlob(b64Str, mimeType) {
+  const bin = atob(b64Str);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mimeType });
+}
+
+async function uploadToHF(hfBase, blob, filename) {
+  const form = new FormData();
+  form.append("files", blob, filename);
+  const res = await fetch(`${hfBase}/upload`, { method: "POST", body: form, credentials: "include" });
+  if (!res.ok) throw new Error(`HF upload failed (${res.status})`);
+  const arr = await res.json();
+  return arr[0];
+}
+
+async function runBrowserHFDiffusion(job) {
+  const hfBase = job.hf_base;
+  const [pPath, gPath, lPath, cPath] = await Promise.all([
+    uploadToHF(hfBase, b64ToBlob(job.person_b64, "image/jpeg"), "person.jpg"),
+    uploadToHF(hfBase, b64ToBlob(job.garment_b64, "image/jpeg"), "garment.jpg"),
+    uploadToHF(hfBase, b64ToBlob(job.layer_b64, "image/png"), "mask.png"),
+    uploadToHF(hfBase, b64ToBlob(job.composite_b64, "image/jpeg"), "comp.jpg"),
+  ]);
+
+  const callRes = await fetch(`${hfBase}/call/tryon`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({
+      data: [
+        { background: { path: pPath }, layers: [{ path: lPath }], composite: { path: cPath } },
+        { path: gPath },
+        (job.prompt_used || "").slice(0, 260),
+        false,
+        false,
+        28,
+        42,
+      ],
+    }),
+  });
+  if (!callRes.ok) throw new Error(`HF queue submission failed (${callRes.status})`);
+  const callData = await callRes.json();
+  if (!callData.event_id) throw new Error("HF Space did not return an event_id.");
+  return awaitGradioSSE(`${hfBase}/call/tryon/${callData.event_id}`, `${hfBase}/file=`);
+}
+
 function awaitGradioSSE(sseUrl, fileBase) {
   return new Promise((resolve, reject) => {
-    const es = new EventSource(sseUrl);
+    const es = new EventSource(sseUrl, { withCredentials: true });
     activeEventSource = es;
     const timeout = setTimeout(() => {
       es.close();

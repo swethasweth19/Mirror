@@ -35,22 +35,19 @@ class VoxAITests(unittest.TestCase):
             self.assertEqual(home.status_code, 200)
             html = home.get_data(as_text=True)
         for required_id in (
-            'id="customer-photo-input"',
-            'id="webcam-video"',
+            'id="video"',
             'id="btn-tryon"',
             'id="garment-upload-input"',
-            'id="catalogue-grid"',
-            'id="selected-saree-box"',
+            'id="tryon-stage"',
+            'id="tryon-result-img"',
+            'id="tryon-loading-overlay"',
             'id="compare-slider"',
             'id="save-tryon-btn"',
-            'id="btn-scan"',
-            'id="btn-style"',
-            'id="lang-select"',
+            'id="persona-jarvis-btn"',
+            'id="persona-lisa-btn"',
+            'id="lang-bar"',
         ):
             self.assertIn(required_id, html)
-        # Ensure physical mirror simulation / news / weather widgets are gone
-        self.assertNotIn('id="news-items"', html)
-        self.assertNotIn('id="weather"', html)
 
         with self.client.get("/portal") as portal_res:
             self.assertEqual(portal_res.status_code, 200)

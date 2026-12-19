@@ -1425,6 +1425,7 @@ window.clearTryOnPreview = function () {
   document.getElementById("tryon-result-img").src = "";
   document.getElementById("tryon-before-img").src = "";
   document.getElementById("tryon-meta").innerText = "";
+  document.getElementById("arCanvas")?.classList.remove("hidden");
   lastBeforeFrameBase64 = null;
   compareMode = false;
   applyCompareUI();
@@ -1469,7 +1470,7 @@ async function sendToVoxBackend(queryText, options = {}) {
       session_id: SESSION_ID,
       query: queryText,
       language: currentLang,
-      strict_language: false,
+      strict_language: true,
       persona: currentPersona === "lisa" ? "Lisa" : "Jarvis",
       catalogue_id: activeId,
       intent_hint: options.intentHint || null,
@@ -1488,10 +1489,18 @@ async function sendToVoxBackend(queryText, options = {}) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     loadingEl.classList.add("hidden");
     if (tryonSpinner) tryonSpinner.classList.add("hidden");
     isProcessing = false;
+
+    if (!res.ok) {
+      const errMsg = data.error || `Chat endpoint /api/orchestrate failed (${res.status})`;
+      console.error("[VOX Chat] /api/orchestrate HTTP error:", res.status, data);
+      setAIResponse(`⚠ ${errMsg}`);
+      safeStart(400);
+      return;
+    }
 
     if (data.sentiment) {
       updateSentimentBadge(data.sentiment);
@@ -1543,22 +1552,34 @@ async function sendToVoxBackend(queryText, options = {}) {
     loadingEl.classList.add("hidden");
     if (tryonSpinner) tryonSpinner.classList.add("hidden");
     isProcessing = false;
-    setAIResponse("Unable to reach VOX AI backend.");
+    console.error("[VOX Chat] /api/orchestrate request failed:", err);
+    setAIResponse(`⚠ Unable to reach VOX AI backend (${err?.message || "network error"}).`);
     safeStart(400);
   }
 }
 
 function showMirrorTryOnResult(resultB64, beforeFrame, itemLabel, priceInr, provider, latencyMs) {
+  if (!resultB64 || !String(resultB64).startsWith("data:image/")) {
+    throw new Error("Generated try-on response did not contain a valid image.");
+  }
   if (beforeFrame) {
     lastBeforeFrameBase64 = beforeFrame;
   }
   const stage = document.getElementById("tryon-stage");
-  document.getElementById("tryon-result-img").src = resultB64;
+  const resultImg = document.getElementById("tryon-result-img");
+  resultImg.onerror = () => {
+    console.error("[VOX Try-On] Failed to decode generated image into <img>.");
+    stage.classList.add("hidden");
+    document.getElementById("arCanvas")?.classList.remove("hidden");
+    setAIResponse("⚠ Generated try-on image could not be decoded. Please retry.");
+  };
+  resultImg.src = resultB64;
   const priceNote = priceInr ? ` • ₹${Number(priceInr).toLocaleString("en-IN")}` : "";
   document.getElementById("tryon-meta").innerText =
     `${itemLabel}${priceNote} (${provider || "vton"}, ${Math.round(latencyMs || 0)} ms • Face protected & RAM erased)`;
   compareMode = false;
   applyCompareUI();
+  document.getElementById("arCanvas")?.classList.add("hidden");
   stage.classList.remove("hidden");
 }
 
@@ -1600,16 +1621,27 @@ function awaitGradioSSE(sseUrl, fileBase) {
       }
     });
 
-    es.addEventListener("error", () => {
+    es.addEventListener("error", (ev) => {
       clearTimeout(timeout);
       es.close();
-      reject(new Error("AI virtual try-on model returned an error or GPU queue limit. Please retry."));
+      const rawDetail = ev && ev.data ? String(ev.data) : "";
+      console.error("[VOX Try-On] HF SSE error event:", rawDetail || ev);
+      reject(
+        new Error(
+          rawDetail
+            ? `AI virtual try-on model error: ${rawDetail}`
+            : "AI virtual try-on model returned an error or GPU queue limit. Please retry."
+        )
+      );
     });
   });
 }
 
 async function runBrowserHFDiffusion(job) {
   const hfBase = job.hf_base;
+  const loadText = document.getElementById("tryon-loading-text");
+  if (loadText) loadText.innerText = "✨ Uploading & running AI try-on model (15–35s)...";
+
   const [pPath, gPath, lPath, cPath] = await Promise.all([
     uploadToHF(hfBase, b64ToBlob(job.person_b64, "image/jpeg"), "person.jpg"),
     uploadToHF(hfBase, b64ToBlob(job.garment_b64, "image/jpeg"), "garment.jpg"),
@@ -1632,7 +1664,11 @@ async function runBrowserHFDiffusion(job) {
       ],
     }),
   });
-  if (!callRes.ok) throw new Error(`HF queue submission failed (${callRes.status})`);
+  if (!callRes.ok) {
+    const errBody = await callRes.text().catch(() => "");
+    console.error("[VOX Try-On] HF /call/tryon failed:", callRes.status, errBody);
+    throw new Error(`HF queue submission failed (${callRes.status})${errBody ? ": " + errBody.slice(0, 120) : ""}`);
+  }
   const callData = await callRes.json();
   if (!callData.event_id) throw new Error("HF Space did not return an event_id.");
   return awaitGradioSSE(`${hfBase}/call/tryon/${callData.event_id}`, `${hfBase}/file=`);
@@ -1645,7 +1681,8 @@ async function runMirrorVirtualTryOn(activeItem) {
     await new Promise((r) => setTimeout(r, 450));
   }
   if (!video || video.readyState < 2 || !video.videoWidth) {
-    const camMsg = "Webcam is not active yet. Please allow camera access and click Retry, then try again.";
+    const camMsg = "⚠ Webcam is not active yet. Please allow camera access and click Retry, then try again.";
+    console.error("[VOX Try-On] Aborted: webcam video stream unavailable.");
     setAIResponse(camMsg);
     speakOnce(camMsg);
     return;
@@ -1657,13 +1694,25 @@ async function runMirrorVirtualTryOn(activeItem) {
   const tryBtn = document.getElementById("btn-tryon");
   const loadingEl = document.getElementById("loading");
   const tryonSpinner = document.getElementById("tryon-loading-overlay");
+  const loadText = document.getElementById("tryon-loading-text");
+  const stage = document.getElementById("tryon-stage");
 
   isProcessing = true;
   safeStop();
+  if (stage) stage.classList.add("hidden");
   if (tryBtn) tryBtn.disabled = true;
   if (loadingEl) loadingEl.classList.remove("hidden");
+  if (loadText) loadText.innerText = ui("tryonLoading");
   if (tryonSpinner) tryonSpinner.classList.remove("hidden");
   const tStart = performance.now();
+
+  console.info("[VOX Try-On] Starting diffusion try-on:", {
+    useCustom,
+    catalogueId: useCustom ? "CUSTOM-UPLOAD" : activeItem?.id,
+    garmentCategory: garmentCat,
+    language: currentLang,
+    persona: currentPersona,
+  });
 
   try {
     const res = await fetch("/api/tryon/start", {
@@ -1683,22 +1732,25 @@ async function runMirrorVirtualTryOn(activeItem) {
         segmentation_mask_base64: getMirroredMaskBase64(latestSegMaskCanvas),
       }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      console.error("[VOX Try-On] /api/tryon/start error:", res.status, data);
       throw new Error(data.error || `Virtual try-on failed (${res.status})`);
     }
 
     let previewB64 = data.preview_image_base64;
     if (!previewB64 && data.status === "client_hf_submit") {
       const outUrl = await runBrowserHFDiffusion(data);
+      if (loadText) loadText.innerText = "✨ Finalizing generated try-on image...";
       const fetchRes = await fetch("/api/tryon/fetch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: outUrl }),
       });
-      const fetched = await fetchRes.json();
+      const fetched = await fetchRes.json().catch(() => ({}));
       if (!fetchRes.ok || !fetched.preview_image_base64) {
-        throw new Error(fetched.error || "Failed to retrieve generated try-on image.");
+        console.error("[VOX Try-On] /api/tryon/fetch error:", fetchRes.status, fetched);
+        throw new Error(fetched.error || `Failed to retrieve generated try-on image (${fetchRes.status}).`);
       }
       previewB64 = fetched.preview_image_base64;
     }
@@ -1719,12 +1771,21 @@ async function runMirrorVirtualTryOn(activeItem) {
     const doneMsg = currentLang === "kn-IN" ? `✨ ${itemLabel} ವರ್ಚುವಲ್ ಟ್ರೈ-ಆನ್ ಸಿದ್ಧವಾಗಿದೆ!` : `✨ Virtual try-on ready for ${itemLabel}!`;
     updateAIHeader();
     setAIResponse(doneMsg);
+    speakOnce(doneMsg);
   } catch (err) {
     const errMsg = err?.message || "Virtual try-on failed. Please retry.";
-    setAIResponse(`⚠ ${errMsg}`);
+    console.error("[VOX Try-On] Generation failed:", err);
+    if (stage) stage.classList.add("hidden");
+    document.getElementById("arCanvas")?.classList.remove("hidden");
+    const trEl = document.getElementById("transcript");
+    if (trEl) trEl.innerText = `⚠ Try-On error: ${errMsg}`;
+    updateAIHeader();
+    setAIResponse(`⚠ Try-On could not generate an image: ${errMsg}`);
+    speakOnce(`Try-on failed. ${errMsg}`);
   } finally {
     if (loadingEl) loadingEl.classList.add("hidden");
     if (tryonSpinner) tryonSpinner.classList.add("hidden");
+    if (loadText) loadText.innerText = ui("tryonLoading");
     if (tryBtn) tryBtn.disabled = false;
     isProcessing = false;
     safeStart(400);
@@ -1913,7 +1974,7 @@ function processTranscript(rawText) {
   // Voice product selection against live catalogue
   const matchedItem = trySelectCatalogueByVoice(cleaned);
 
-  if (/\b(scan|what is this|which saree|identify)\b/i.test(q) || q.includes("ಸ್ಕ್ಯಾನ್") || q.includes("ಇದು ಯಾವ") || q.includes("स्कैन")) {
+  if (/\b(scan|what is this|which saree is this|identify)\b/i.test(q) || q.includes("ಸ್ಕ್ಯಾನ್") || q.includes("ಇದು ಯಾವ") || q.includes("स्कैन")) {
     triggerCatalogueScan();
     return;
   }
@@ -1933,7 +1994,12 @@ function processTranscript(rawText) {
 
 function setupSpeechRecognition() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return;
+  if (!SR) {
+    console.warn("[VOX STT] Browser SpeechRecognition is unsupported. Use Voice Clip or text Ask.");
+    const ws = document.getElementById("wake-status");
+    if (ws) ws.innerText = "🎙 Tap Voice Clip or type Ask (Live STT unsupported)";
+    return;
+  }
 
   recognition = new SR();
   recognition.lang = currentLang;
@@ -1987,6 +2053,10 @@ function setupSpeechRecognition() {
           setAIResponse(g);
           speakOnce(g);
         }
+      } else if (finalTranscript.trim()) {
+        console.info("[VOX Wake] Ignored speech without wake word:", finalTranscript.trim());
+        document.getElementById("transcript").innerText =
+          `👂 "${finalTranscript.trim()}" — say "${currentPersona === "lisa" ? "Lisa" : "Jarvis"}" or tap mic to ask directly`;
       }
       return;
     }
@@ -2008,8 +2078,21 @@ function setupSpeechRecognition() {
 
   recognition.onerror = (ev) => {
     recognitionRunning = false;
-    if (ev.error === "not-allowed" || ev.error === "service-not-allowed") return;
-    if (!isSpeaking && !isProcessing) safeStart(600);
+    if (ev.error === "no-speech" || ev.error === "aborted") {
+      if (!isSpeaking && !isProcessing) safeStart(600);
+      return;
+    }
+    console.error("[VOX STT] SpeechRecognition error:", ev.error, ev.message || "");
+    if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+      const msg = "⚠ Microphone permission denied for voice recognition. Allow mic access or use Ask.";
+      const ws = document.getElementById("wake-status");
+      if (ws) ws.innerText = "🎤 Mic permission denied (tap Ask or allow mic)";
+      document.getElementById("transcript").innerText = msg;
+      setAIResponse(msg);
+      return;
+    }
+    document.getElementById("transcript").innerText = `⚠ STT error: ${ev.error} (retrying or use Voice Clip / Ask)`;
+    if (!isSpeaking && !isProcessing) safeStart(800);
   };
 
   recognition.onend = () => {
@@ -2025,7 +2108,9 @@ function safeStart(delay = 300) {
     try {
       recognition.lang = currentLang;
       recognition.start();
-    } catch (_) {}
+    } catch (err) {
+      console.warn("[VOX STT] recognition.start() skipped/failed:", err?.message || err);
+    }
   }, delay);
 }
 
@@ -2034,13 +2119,22 @@ function safeStop() {
   if (recognition && recognitionRunning) {
     try {
       recognition.stop();
-    } catch (_) {}
+    } catch (err) {
+      console.warn("[VOX STT] recognition.stop() warning:", err?.message || err);
+    }
     recognitionRunning = false;
   }
 }
 
 window.toggleManualMic = function () {
+  if (!recognition) {
+    const msg = "⚠ Live speech recognition is unavailable in this browser. Use Voice Clip or type Ask below.";
+    console.error("[VOX STT] Manual mic toggle failed: SpeechRecognition unsupported.");
+    setAIResponse(msg);
+    return;
+  }
   conversationActive = !conversationActive;
+  console.info("[VOX Mic] Active listening:", conversationActive, "persona:", currentPersona, "lang:", currentLang);
   document.getElementById("pulseRing").style.display = conversationActive ? "block" : "none";
   document.getElementById("wake-status").innerText = conversationActive ? ui("listeningPrompt") : ui("wakePrompt");
   if (conversationActive) safeStart(120);
@@ -2054,6 +2148,13 @@ window.toggleWhisperClip = async function () {
     isRecordingClip = false;
     btn.classList.remove("recording");
     btn.innerText = ui("btnClip");
+    return;
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const msg = "⚠ Microphone recording is unsupported in this browser.";
+    console.error("[VOX Mic] getUserMedia unsupported.");
+    setAIResponse(msg);
     return;
   }
 
@@ -2074,8 +2175,15 @@ window.toggleWhisperClip = async function () {
       document.getElementById("loading").classList.remove("hidden");
       try {
         const res = await fetch("/api/asr", { method: "POST", body: form });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         document.getElementById("loading").classList.add("hidden");
+        if (!res.ok) {
+          const errMsg = data.error || `ASR service error (${res.status})`;
+          console.error("[VOX ASR] /api/asr HTTP error:", res.status, data);
+          document.getElementById("transcript").innerText = `⚠ ${errMsg}`;
+          setAIResponse(`⚠ Voice transcription failed: ${errMsg}`);
+          return;
+        }
         if (data.text) {
           if (data.detected_language && UI_STRINGS[data.detected_language] && data.detected_language !== currentLang) {
             setLanguage(data.detected_language, false);
@@ -2083,19 +2191,27 @@ window.toggleWhisperClip = async function () {
           document.getElementById("transcript").innerText = `👂 ${data.text}`;
           processTranscript(data.text);
         } else {
-          setAIResponse(data.error || "No speech detected.");
+          const noSpeech = data.error || "No speech detected in clip.";
+          console.warn("[VOX ASR] Empty transcription:", data);
+          document.getElementById("transcript").innerText = `⚠ ${noSpeech}`;
+          setAIResponse(`⚠ ${noSpeech}`);
         }
-      } catch (_) {
+      } catch (err) {
         document.getElementById("loading").classList.add("hidden");
-        setAIResponse("ASR request failed.");
+        console.error("[VOX ASR] /api/asr request failed:", err);
+        document.getElementById("transcript").innerText = `⚠ ASR failed: ${err?.message || "network error"}`;
+        setAIResponse(`⚠ ASR request failed (${err?.message || "network error"}).`);
       }
     };
     mediaRecorder.start();
     isRecordingClip = true;
     btn.classList.add("recording");
     btn.innerText = ui("btnClipStop");
-  } catch (_) {
-    setAIResponse("Microphone permission is needed for Voice Clip.");
+  } catch (err) {
+    const errMsg = `⚠ Microphone permission denied or unavailable (${err?.name || "error"}).`;
+    console.error("[VOX Mic] Voice clip getUserMedia failed:", err);
+    document.getElementById("transcript").innerText = errMsg;
+    setAIResponse(errMsg);
   }
 };
 
@@ -2199,12 +2315,14 @@ function speakOnce(text) {
     const audio = new Audio(audioUrl);
     currentTTSAudio = audio;
     audio.onended = nextChunk;
-    audio.onerror = () => {
+    audio.onerror = (ev) => {
       if (myCount !== speakCount) return;
+      console.error("[VOX TTS] /api/tts audio load/playback error; falling back to browser TTS:", ev);
       playBrowserTTS(chunk, currentLang, nextChunk);
     };
-    audio.play().catch(() => {
+    audio.play().catch((err) => {
       if (myCount !== speakCount) return;
+      console.warn("[VOX TTS] /api/tts audio.play() rejected; falling back to browser TTS:", err?.name || err);
       playBrowserTTS(chunk, currentLang, nextChunk);
     });
   };
@@ -2214,6 +2332,7 @@ function speakOnce(text) {
 
 function playBrowserTTS(text, langCode, onComplete) {
   if (!("speechSynthesis" in window)) {
+    console.warn("[VOX TTS] Browser speechSynthesis API unavailable.");
     onComplete();
     return;
   }
@@ -2232,14 +2351,27 @@ function playBrowserTTS(text, langCode, onComplete) {
       utter.pitch = 0.86;
       chosen = enVoices.find((v) => /david|mark|james|daniel|guy|ryan|male/i.test(v.name)) || chosen;
     }
+  } else {
+    utter.pitch = currentPersona === "lisa" ? 1.18 : 0.92;
   }
   if (chosen) utter.voice = chosen;
 
   utter.onend = onComplete;
-  utter.onerror = onComplete;
+  utter.onerror = (ev) => {
+    const errCode = ev?.error || "unknown";
+    if (errCode !== "interrupted" && errCode !== "canceled") {
+      console.error("[VOX TTS] speechSynthesis error:", errCode, ev);
+      if (errCode === "not-allowed") {
+        const trEl = document.getElementById("transcript");
+        if (trEl) trEl.innerText = "🔇 Audio autoplay blocked by browser — tap anywhere or click Ask to enable voice.";
+      }
+    }
+    onComplete();
+  };
   try {
     window.speechSynthesis.speak(utter);
-  } catch (_) {
+  } catch (err) {
+    console.error("[VOX TTS] speechSynthesis.speak threw:", err);
     onComplete();
   }
 }

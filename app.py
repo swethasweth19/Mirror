@@ -48,7 +48,13 @@ from backend.languages import (
     parse_language_switch_command,
 )
 from backend.sentiment import analyze_sentiment
-from backend.vton import get_vton_capabilities, run_virtual_tryon
+from backend.vton import (
+    VTONUnavailableError,
+    fetch_hf_result_as_base64,
+    get_vton_capabilities,
+    run_virtual_tryon,
+    start_virtual_tryon_job,
+)
 
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 
@@ -297,6 +303,7 @@ def api_orchestrate():
     preview_image_base64 = None
     vton_provider = None
     vton_warnings = []
+    vton_error = None
 
     if n8n_result:
         reply = n8n_result.get("reply", "")
@@ -320,8 +327,12 @@ def api_orchestrate():
                 preview_image_base64 = vton_out["preview_image_base64"]
                 vton_provider = vton_out["provider"]
                 vton_warnings = vton_out.get("warnings") or []
+            except VTONUnavailableError as exc:
+                vton_error = str(exc)
+                vton_warnings = exc.warnings
             except Exception as exc:
-                vton_warnings.append(f"Virtual try-on could not process the captured frame: {exc}")
+                vton_error = f"Virtual try-on failed: {exc}"
+                vton_warnings.append(vton_error)
 
         reply = generate_retail_reply(
             query=query,
@@ -375,11 +386,113 @@ def api_orchestrate():
             "preview_image_base64": preview_image_base64,
             "vton_provider": vton_provider,
             "vton_warnings": vton_warnings,
+            "vton_error": vton_error,
             "pipeline_source": pipeline_source,
             "latency_ms": latency_ms,
             "image_erased": True,
         }
     )
+
+
+def _resolve_tryon_item(body: dict) -> tuple[dict | None, str | None, str]:
+    garment_image_base64 = body.get("garment_image_base64")
+    garment_category = (body.get("garment_category") or "Saree").strip()
+    garment_name = (body.get("garment_name") or "").strip()
+    catalogue_id = body.get("catalogue_id") or (body.get("catalogue_item") or {}).get("id")
+    query = body.get("query", "")
+
+    if garment_image_base64 and (not catalogue_id or catalogue_id == "CUSTOM-UPLOAD"):
+        item = {
+            "id": "CUSTOM-UPLOAD",
+            "name": garment_name or f"Uploaded {garment_category}",
+            "name_kn": garment_name or "ಅಪ್ಲೋಡ್ ಮಾಡಿದ ಉಡುಪು / ಸೀರೆ",
+            "category": garment_category,
+            "weave_type": f"Uploaded {garment_category}",
+            "price_inr": 0,
+            "cluster_origin": "Customer Upload",
+        }
+    else:
+        item = _resolve_catalogue_item(catalogue_id, query)
+    return item, garment_image_base64, garment_category
+
+
+@app.route("/api/tryon/start", methods=["POST", "OPTIONS"])
+def api_tryon_start():
+    """
+    Start diffusion Virtual Saree Try-On without hitting serverless timeouts.
+    Applies identical preprocessing & conditioning to both catalogue and uploaded sarees.
+    """
+    if request.method == "OPTIONS":
+        return "", 200
+
+    body = request.get_json(silent=True) or {}
+    image_base64 = body.get("image_base64")
+    has_consent = bool(body.get("has_consent", False))
+    language = body.get("language", "en-IN")
+
+    if not has_consent:
+        return jsonify({"error": "Customer consent is required before processing your photo."}), 403
+    if not image_base64:
+        return jsonify({"error": "Please upload or capture your photo first."}), 400
+
+    item, garment_image_base64, garment_category = _resolve_tryon_item(body)
+    if not item:
+        return jsonify({"error": "No catalogue saree or uploaded garment provided."}), 404
+
+    body_landmarks = body.get("body_landmarks")
+    clothes_mask_base64 = body.get("clothes_mask_base64")
+    segmentation_mask_base64 = body.get("segmentation_mask_base64")
+
+    try:
+        res = start_virtual_tryon_job(
+            image_base64,
+            item,
+            garment_image_base64=garment_image_base64,
+            garment_category=item.get("category") or garment_category,
+            body_landmarks=body_landmarks,
+            clothes_mask_base64=clothes_mask_base64,
+            segmentation_mask_base64=segmentation_mask_base64,
+        )
+    except VTONUnavailableError as exc:
+        return jsonify({"error": str(exc), "warnings": exc.warnings, "capabilities": exc.capabilities}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Invalid image or preprocessing failure: {exc}"}), 400
+    finally:
+        image_base64 = None
+        garment_image_base64 = None
+        clothes_mask_base64 = None
+        segmentation_mask_base64 = None
+        body.pop("image_base64", None)
+        body.pop("garment_image_base64", None)
+
+    log_anonymous_event(
+        catalogue_id=item["id"],
+        intent="VIRTUAL_TRYON",
+        language=language,
+        latency_ms=res.get("latency_ms", 0),
+    )
+
+    res["catalogue_item"] = item
+    res["image_erased"] = True
+    return jsonify(res), 200
+
+
+@app.route("/api/tryon/fetch", methods=["POST", "OPTIONS"])
+def api_tryon_fetch():
+    """Fetch a completed diffusion output image into RAM base64 for comparison & download."""
+    if request.method == "OPTIONS":
+        return "", 200
+    body = request.get_json(silent=True) or {}
+    img_url = (body.get("url") or "").strip()
+    if not img_url:
+        return jsonify({"error": "Result URL is required."}), 400
+    try:
+        b64 = fetch_hf_result_as_base64(img_url, hf_token=os.environ.get("HF_TOKEN", "").strip())
+        return jsonify({"preview_image_base64": b64})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": f"Could not fetch generated try-on image: {exc}"}), 502
 
 
 # ==================== Direct VTON & n8n Worker Endpoints ====================
@@ -437,6 +550,10 @@ def api_tryon():
             arm_mask_base64=arm_mask_base64,
             segmentation_mask_base64=segmentation_mask_base64,
         )
+    except VTONUnavailableError as exc:
+        image_base64 = None
+        garment_image_base64 = None
+        return jsonify({"error": str(exc), "warnings": exc.warnings, "capabilities": exc.capabilities}), 503
     except Exception as exc:
         image_base64 = None
         garment_image_base64 = None

@@ -69,12 +69,12 @@ async function loadAnalytics() {
               <td>${escapeHtml(ev.intent)}</td>
               <td>${escapeHtml(ev.language)}</td>
               <td>${ev.latency_ms || 0} ms</td>
-              <td style="color:#9aa5b5;font-size:12px;">${escapeHtml((ev.created_at || "").slice(0, 19).replace("T", " "))}</td>
+              <td style="color:#6b6359;font-size:12px;">${escapeHtml((ev.created_at || "").slice(0, 19).replace("T", " "))}</td>
             </tr>
           `
             )
             .join("")
-        : `<tr><td colspan="6" style="color:#9aa5b5;">No events recorded yet.</td></tr>`;
+        : `<tr><td colspan="6" style="color:#6b6359;">No events recorded yet.</td></tr>`;
     }
   } catch (err) {
     console.error("Failed to load analytics:", err);
@@ -84,7 +84,7 @@ async function loadAnalytics() {
 function renderBars(containerId, rows, emptyText) {
   const el = document.getElementById(containerId);
   if (!rows || rows.length === 0) {
-    el.innerHTML = `<div style="color:#9aa5b5;font-size:13px;">${emptyText}</div>`;
+    el.innerHTML = `<div style="color:#6b6359;font-size:13px;">${emptyText}</div>`;
     return;
   }
   const maxVal = Math.max(...rows.map((r) => r.value), 1);
@@ -137,11 +137,11 @@ window.renderCatalogueTable = function () {
         <td>${escapeHtml(item.id)}</td>
         <td>
           <strong>${escapeHtml(item.name)}</strong><br/>
-          <span style="color:#9aa5b5;font-size:12px;">${escapeHtml(item.name_kn || "")}</span>
+          <span style="color:#6b6359;font-size:12px;">${escapeHtml(item.name_kn || "")}</span>
         </td>
         <td>
           ${escapeHtml(item.weave_type)}<br/>
-          <span style="color:#9aa5b5;font-size:12px;">${escapeHtml(item.fabric || item.category)}</span>
+          <span style="color:#6b6359;font-size:12px;">${escapeHtml(item.fabric || item.category)}</span>
         </td>
         <td>${escapeHtml(item.occasion || "Festive")}</td>
         <td>₹${Number(item.price_inr || 0).toLocaleString("en-IN")}</td>

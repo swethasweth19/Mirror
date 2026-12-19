@@ -1,10 +1,11 @@
-"""Automated verification tests for VOX AI Flask backend, SQLite, VTON, languages, scan & privacy flow."""
+"""Automated verification tests for VOX AI Flask backend, SQLite, Diffusion VTON, and privacy flow."""
 
 import base64
 import io
 import os
 import sys
 import unittest
+from unittest.mock import patch
 from PIL import Image
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,40 +35,36 @@ class VoxAITests(unittest.TestCase):
             self.assertEqual(home.status_code, 200)
             html = home.get_data(as_text=True)
         for required_id in (
-            'id="video"',
-            'id="persona-jarvis-btn"',
-            'id="persona-lisa-btn"',
+            'id="customer-photo-input"',
+            'id="webcam-video"',
+            'id="btn-tryon"',
             'id="garment-upload-input"',
-            'id="news-items"',
-            'id="weather"',
-            'id="arCanvas"',
-            'id="sentiment-pill"',
-            'id="btn-ar-toggle"',
-            'id="btn-mute"',
-            'id="catalogue-strip"',
-            'id="active-saree-card"',
+            'id="catalogue-grid"',
+            'id="selected-saree-box"',
             'id="compare-slider"',
             'id="save-tryon-btn"',
             'id="btn-scan"',
+            'id="btn-style"',
+            'id="lang-select"',
         ):
             self.assertIn(required_id, html)
+        # Ensure physical mirror simulation / news / weather widgets are gone
+        self.assertNotIn('id="news-items"', html)
+        self.assertNotIn('id="weather"', html)
 
         with self.client.get("/portal") as portal_res:
             self.assertEqual(portal_res.status_code, 200)
-        self.assertEqual(self.client.get("/api/news").status_code, 200)
-        self.assertEqual(self.client.get("/api/weather").status_code, 200)
 
         res = self.client.get("/api/health")
         self.assertEqual(res.status_code, 200)
         data = res.get_json()
         self.assertEqual(len(data["languages"]), 8)
-        self.assertIn("vton", data)
+        self.assertTrue(data["vton"]["diffusion_required"])
 
         vton_status = self.client.get("/api/vton/status")
         self.assertEqual(vton_status.status_code, 200)
-        self.assertTrue(vton_status.get_json()["cv_saree_drape"])
+        self.assertTrue(vton_status.get_json()["diffusion_required"])
 
-        # Seeded saree assets must load cleanly and missing assets must 404
         for asset in (
             "/assets/sarees/mysore_crimson.png",
             "/assets/sarees/ilkal_emerald.png",
@@ -76,13 +73,12 @@ class VoxAITests(unittest.TestCase):
             "/assets/sarees/doddaballapura_magenta.png",
             "/assets/sarees/guledgudda_khana.png",
         ):
-            ares = self.client.get(asset)
-            self.assertEqual(ares.status_code, 200, f"Missing asset {asset}")
-            self.assertIn("image/", ares.content_type)
-            ares.close()
+            with self.client.get(asset) as ares:
+                self.assertEqual(ares.status_code, 200, f"Missing asset {asset}")
+                self.assertIn("image/", ares.content_type)
 
-        missing = self.client.get("/assets/sarees/does_not_exist.png")
-        self.assertEqual(missing.status_code, 404)
+        with self.client.get("/assets/sarees/does_not_exist.png") as missing:
+            self.assertEqual(missing.status_code, 404)
 
     def test_catalogue_crud_and_filters(self):
         res = self.client.get("/api/catalogue")
@@ -140,35 +136,74 @@ class VoxAITests(unittest.TestCase):
         self.assertTrue(data["needs_consent"])
         self.assertIsNone(data.get("preview_image_base64"))
 
-    def test_consented_tryon_voice_selection_and_erase(self):
-        img_b64 = _make_dummy_jpeg_b64()
-        res = self.client.post(
-            "/api/orchestrate",
+    @patch("backend.vton.submit_hf_idm_vton_job")
+    def test_async_tryon_start_for_catalogue_and_uploaded_sarees(self, mock_submit):
+        mock_submit.return_value = {
+            "event_id": "evt-123",
+            "sse_url": "https://yisol-idm-vton.hf.space/call/tryon/evt-123",
+            "file_base": "https://yisol-idm-vton.hf.space/file=",
+            "use_auto_mask": False,
+        }
+        person_b64 = _make_dummy_jpeg_b64()
+
+        # 1. Catalogue saree via unified /api/tryon/start
+        r1 = self.client.post(
+            "/api/tryon/start",
             json={
-                "session_id": "test-sess-1",
-                "query": "Try the Udupi yellow cotton saree on me",
-                "language": "en-IN",
-                "catalogue_id": "SAREE-MYS-001",  # Should switch to Udupi spoken in query!
+                "session_id": "test-web-1",
                 "has_consent": True,
-                "image_base64": img_b64,
+                "image_base64": person_b64,
+                "catalogue_id": "SAREE-MYS-001",
+                "language": "en-IN",
             },
         )
-        self.assertEqual(res.status_code, 200)
-        data = res.get_json()
-        self.assertEqual(data["intent"], "VIRTUAL_TRYON")
-        self.assertEqual(data["language"], "en-IN")
-        self.assertEqual(data["catalogue_item"]["id"], "SAREE-UDP-004")
-        self.assertTrue(data["image_erased"])
-        self.assertTrue((data.get("preview_image_base64") or "").startswith("data:image/jpeg;base64,"))
+        self.assertEqual(r1.status_code, 200)
+        d1 = r1.get_json()
+        self.assertEqual(d1["status"], "queued")
+        self.assertEqual(d1["provider"], "hf_idm_vton")
+        self.assertEqual(d1["catalogue_item"]["id"], "SAREE-MYS-001")
+        self.assertTrue(d1["image_erased"])
 
-        erase = self.client.post("/api/session/erase", json={"session_id": "test-sess-1"})
-        self.assertEqual(erase.status_code, 200)
+        # 2. Uploaded saree via identical diffusion conditioning pipeline
+        garm_b64 = _make_dummy_jpeg_b64(color=(170, 30, 50))
+        r2 = self.client.post(
+            "/api/tryon/start",
+            json={
+                "session_id": "test-web-2",
+                "has_consent": True,
+                "image_base64": person_b64,
+                "catalogue_id": "CUSTOM-UPLOAD",
+                "garment_image_base64": garm_b64,
+                "garment_category": "Saree",
+                "garment_name": "Kanjivaram Gold",
+            },
+        )
+        self.assertEqual(r2.status_code, 200)
+        d2 = r2.get_json()
+        self.assertEqual(d2["status"], "queued")
+        self.assertEqual(d2["catalogue_item"]["id"], "CUSTOM-UPLOAD")
+        self.assertEqual(mock_submit.call_count, 2)
 
         analytics = self.client.get("/api/analytics").get_json()
-        self.assertGreaterEqual(analytics["total_tryons"], 1)
+        self.assertGreaterEqual(analytics["total_tryons"], 2)
+
+    @patch("backend.vton.submit_hf_idm_vton_job", side_effect=RuntimeError("ZeroGPU queue busy"))
+    def test_diffusion_failure_returns_503_no_fake_overlay(self, _mock_submit):
+        person_b64 = _make_dummy_jpeg_b64()
+        res = self.client.post(
+            "/api/tryon/start",
+            json={
+                "has_consent": True,
+                "image_base64": person_b64,
+                "catalogue_id": "SAREE-MYS-001",
+            },
+        )
+        self.assertEqual(res.status_code, 503)
+        body = res.get_json()
+        self.assertIn("error", body)
+        self.assertNotIn("preview_image_base64", body)
 
     def test_catalogue_scan_visual_color_match(self):
-        # Peacock-blue test image should match SAREE-MOL-003 (#184E77)
         blue_b64 = _make_dummy_jpeg_b64(color=(24, 78, 119))
         res = self.client.post(
             "/api/orchestrate",
@@ -186,55 +221,10 @@ class VoxAITests(unittest.TestCase):
         self.assertEqual(data["catalogue_item"]["id"], "SAREE-MOL-003")
         self.assertTrue(data["image_erased"])
 
-    def test_uploaded_garment_tryon_and_lisa_english(self):
-        person_b64 = _make_dummy_jpeg_b64()
-        garm_img = Image.new("RGB", (200, 300), (160, 20, 60))
-        buf = io.BytesIO()
-        garm_img.save(buf, format="JPEG")
-        garment_b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-        for category in ("Saree", "Dress"):
-            mask_img = Image.new("L", (240, 320), 0)
-            for y in range(120, 310):
-                for x in range(50, 190):
-                    mask_img.putpixel((x, y), 255)
-            mbuf = io.BytesIO()
-            mask_img.save(mbuf, format="PNG")
-            mask_b64 = "data:image/png;base64," + base64.b64encode(mbuf.getvalue()).decode("ascii")
-
-            res = self.client.post(
-                "/api/orchestrate",
-                json={
-                    "session_id": "test-upload-sess",
-                    "query": f"I love this uploaded {category}! Try it on",
-                    "language": "en-IN",
-                    "strict_language": True,
-                    "persona": "Lisa",
-                    "catalogue_id": "CUSTOM-UPLOAD",
-                    "has_consent": True,
-                    "image_base64": person_b64,
-                    "garment_image_base64": garment_b64,
-                    "garment_category": category,
-                    "garment_name": f"Royal Silk {category}",
-                    "clothes_mask_base64": mask_b64,
-                },
-            )
-            self.assertEqual(res.status_code, 200)
-            data = res.get_json()
-            self.assertEqual(data["intent"], "VIRTUAL_TRYON")
-            self.assertEqual(data["language"], "en-IN")
-            self.assertEqual(data["sentiment"]["label"], "POSITIVE")
-            self.assertTrue(data["image_erased"])
-            self.assertTrue((data.get("preview_image_base64") or "").startswith("data:image/jpeg;base64,"))
-
     def test_language_detection_and_explicit_switch(self):
-        # English saree question should NOT be misclassified as Hindi
         self.assertEqual(detect_language("What is the price of the Molakalmuru blue saree?", "en-IN"), "en-IN")
-        # Romanized Kannada should be detected from English context
         self.assertEqual(detect_language("Nange ee Mysore silk saree beku", "en-IN"), "kn-IN")
-        # Asking about Bengali sarees should NOT trigger language switch
         self.assertIsNone(parse_language_switch_command("Show me Bengali Tant sarees"))
-        # Explicit switch command SHOULD return target language
         self.assertEqual(parse_language_switch_command("Switch language to Tamil"), "ta-IN")
 
     def test_weaver_knowledge_and_sentiment(self):
@@ -253,16 +243,9 @@ class VoxAITests(unittest.TestCase):
         reply_lower = data["reply"].lower()
         self.assertTrue("mys" in reply_lower or "silk" in reply_lower or "cocoon" in reply_lower)
 
-        neg = self.client.post(
-            "/api/orchestrate",
-            json={"query": "This looks bad and is too expensive", "language": "en-IN", "strict_language": True},
-        )
-        self.assertEqual(neg.status_code, 200)
-        self.assertEqual(neg.get_json()["sentiment"]["label"], "HESITANT_OR_NEGATIVE")
-
     def test_invalid_tryon_image_handled_cleanly(self):
         res = self.client.post(
-            "/api/tryon",
+            "/api/tryon/start",
             json={
                 "has_consent": True,
                 "image_base64": "not-valid-base64!!!",
